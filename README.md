@@ -5,10 +5,10 @@ two-way control: changes made on the unit's front panel appear in Home
 Assistant and changes made in Home Assistant are reflected at
 the unit.
 
-This is a fork of [krohrbaugh/kramer-homeassistant][original] by Kevin
+This integration is a fork of [krohrbaugh/kramer-homeassistant][original] by Kevin
 Rohrbaugh, and it would not exist without his work. See [Credits](#credits).
 
-A newly-built, custom dashboard card for switchers and matrices is included with this integration.
+Included alongside the integration is a newly-built, custom dashboard card for switchers and matrices.
 
 <img width="1800" alt="VS-812" src="https://github.com/user-attachments/assets/bf5bd08c-208e-443d-acc4-4c3a5d2bc133" />
 
@@ -99,12 +99,10 @@ Home Assistant 2025.1 or later.
 
 ## Installation (choose either the HACS or manual method, then proceed to the setup stage)
 
-### HACS (custom repository)
+### HACS
 
-1. In HACS, open the three-dot menu and choose **Custom repositories**.
-2. Enter the URL of this repository, choose **Integration**, and add it.
-3. Search for the integration in HACS and choose **Download**.
-4. Restart Home Assistant.
+1. Search for the integration in HACS and choose **Download**.
+2. Restart Home Assistant.
 
 ### Manual
 

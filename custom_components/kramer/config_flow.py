@@ -56,6 +56,7 @@ from .const import (
     SOURCE_MIXED,
     SOURCE_OFF,
 )
+from .edid_flow import EdidOptionsMixin
 from .entity import KramerData
 from .models import (
     DIP8_OFF,
@@ -517,7 +518,7 @@ def _parse_names(text: str, defaults: list[str]) -> tuple[list[str], str | None]
     return names, None
 
 
-class KramerOptionsFlow(OptionsFlow):
+class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
     """Rename inputs and outputs, and work with stored setups (presets)."""
 
     def __init__(self) -> None:
@@ -573,9 +574,12 @@ class KramerOptionsFlow(OptionsFlow):
             return await self.async_step_init_notes()
         notes = resolve_notes(self.config_entry.data)
         has_presets = resolve_preset_slots(self.config_entry.data) > 0
+        menu = ["names", "presets"] if has_presets else ["names"]
+        if is_protocol_3000(self.config_entry.data):
+            menu.append("edid")
         return self.async_show_menu(
             step_id="init",
-            menu_options=["names", "presets"] if has_presets else ["names"],
+            menu_options=menu,
             description_placeholders={"notes": notes or " ", "name": self.config_entry.title},
         )
 

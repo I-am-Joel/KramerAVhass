@@ -17,7 +17,7 @@ PROTOCOL_2000 = "Protocol 2000"
 PROTOCOL_ASCII = "ASCII"
 PROTOCOL_2BYTE = "2-byte protocol"
 PROTOCOL_3000 = "Protocol 3000"  # text commands (#VID 1>2), used over Ethernet by newer Kramer matrices
-OTHER_3000 = "other-3000"  # "Other model (Protocol 3000)": a Protocol 3000 matrix not in the library
+OTHER_3000 = "other-3000"  # "Other Protocol 3000 switcher": a Protocol 3000 matrix not in the library
 PROTOCOL_SP11D = "Video processor protocol"  # the SP-11D's; rename if another processor shares it
 VP436_KEY = "vp-436"  # the VP-436 / VP-437XL presentation switcher/scaler (ASCII over serial; not a matrix)
 VP436_NAME = "VP-436/437XL"
@@ -319,7 +319,7 @@ def resolve_preset_slots(data: Mapping[str, Any]) -> int:
 
 
 def resolve_protocol(data: Mapping[str, Any]) -> str:
-    """Return the protocol a config entry's model talks (models not in the library: Protocol 2000, or 3000 for "Other model (Protocol 3000)")."""
+    """Return the protocol a config entry's model talks (models not in the library: Protocol 2000, or 3000 for "Other Protocol 3000 switcher")."""
     if data.get("model") == OTHER_3000:
         return PROTOCOL_3000
     key = resolve_model_key(data.get("model"))
@@ -359,8 +359,8 @@ def model_label(name: str, protocol: str) -> str:
     return f"{name} ({protocol})"
 
 
-OTHER_LABEL = f"Other ({PROTOCOL_2000} switchers only)"
-OTHER_3000_LABEL = "Other model (Protocol 3000)"
+OTHER_LABEL = f"Other {PROTOCOL_2000} switcher"
+OTHER_3000_LABEL = f"Other {PROTOCOL_3000} switcher"
 
 
 def model_choices() -> list[tuple[str, str]]:

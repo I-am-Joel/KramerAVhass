@@ -12,8 +12,10 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from . import edid_actions
 from .const import DOMAIN, SOURCE_OFF
 from .entity import KramerConfigEntry, KramerData, base_output_name
+from .p3000_entity import is_3000
 from .presets import resolve_slot
 from .protocol import MODE_AFV, MODE_BREAKAWAY, KramerError
 
@@ -30,6 +32,19 @@ ATTR_AUDIO_ONLY = "audio_only"
 ATTR_CONFIRM_OVERWRITE = "confirm_overwrite"
 
 ATTR_MODE = "mode"
+
+SERVICE_SAVE_EDID_PROFILE = "save_edid_profile"
+SERVICE_LOAD_EDID_PROFILE = "load_edid_profile"
+SERVICE_DELETE_EDID_PROFILE = "delete_edid_profile"
+SERVICE_BACKUP_EDID = "backup_edid_inputs"
+SERVICE_RESTORE_EDID = "restore_edid_backup"
+SERVICE_COPY_DISPLAY_EDID = "copy_display_edid"
+SERVICE_RESET_EDID = "reset_input_edid"
+
+ATTR_NAME = "name"
+ATTR_OUTPUT = "output"
+ATTR_TEXT = "text"
+ATTR_FILE = "file"
 
 ALL = "all"
 
@@ -59,6 +74,28 @@ _RECALL_SCHEMA = vol.Schema(
         vol.Optional(ATTR_AUDIO_ONLY, default=False): cv.boolean,
     }
 ).extend(cv.TARGET_SERVICE_FIELDS)
+
+_PORT = vol.All(vol.Coerce(int), vol.Range(min=1, max=16))
+
+_SAVE_EDID_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_NAME): cv.string,
+        vol.Optional(ATTR_INPUT): _PORT,
+        vol.Optional(ATTR_OUTPUT): _PORT,
+        vol.Optional(ATTR_TEXT): cv.string,
+        vol.Optional(ATTR_FILE): cv.string,
+    }
+).extend(cv.TARGET_SERVICE_FIELDS)
+
+_LOAD_EDID_SCHEMA = vol.Schema({vol.Required(ATTR_NAME): cv.string, vol.Required(ATTR_INPUT): _PORT}).extend(
+    cv.TARGET_SERVICE_FIELDS
+)
+_DELETE_EDID_SCHEMA = vol.Schema({vol.Required(ATTR_NAME): cv.string})
+_NAME_ONLY_SCHEMA = vol.Schema({vol.Required(ATTR_NAME): cv.string}).extend(cv.TARGET_SERVICE_FIELDS)
+_COPY_EDID_SCHEMA = vol.Schema({vol.Required(ATTR_OUTPUT): _PORT, vol.Required(ATTR_INPUT): _PORT}).extend(
+    cv.TARGET_SERVICE_FIELDS
+)
+_RESET_EDID_SCHEMA = vol.Schema({vol.Required(ATTR_INPUT): _PORT}).extend(cv.TARGET_SERVICE_FIELDS)
 
 
 def _target_entries(hass: HomeAssistant, call: ServiceCall) -> list[KramerConfigEntry]:
@@ -230,6 +267,36 @@ async def _handle_recall_preset(hass: HomeAssistant, call: ServiceCall) -> None:
         await _run(data.client.async_recall_preset(slot, audio_only))
 
 
+def _edid_entries(hass: HomeAssistant, call: ServiceCall) -> list[KramerConfigEntry]:
+    """Return the targeted Protocol 3000 switchers (EDID functions are not available on other models)."""
+    entries = _target_entries(hass, call)
+    for entry in entries:
+        if not is_3000(entry.runtime_data):
+            raise ServiceValidationError(f"{entry.title} does not support EDID functions")
+    return entries
+
+
+async def _handle_save_edid(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Save an EDID from an input, a display, pasted text or a file under a name."""
+    given = [key for key in (ATTR_INPUT, ATTR_OUTPUT, ATTR_TEXT, ATTR_FILE) if call.data.get(key) not in (None, "")]
+    if len(given) != 1:
+        raise ServiceValidationError("Give exactly one of: input, output, text or file.")
+    name = call.data[ATTR_NAME]
+    if ATTR_TEXT in given:
+        await edid_actions.save_profile_from_text(hass, name, call.data[ATTR_TEXT])
+    elif ATTR_FILE in given:
+        await edid_actions.save_profile_from_file(hass, name, call.data[ATTR_FILE])
+    else:
+        entries = _edid_entries(hass, call)
+        if len(entries) != 1:
+            raise ServiceValidationError("Choose one switcher to read the EDID from.")
+        data = entries[0].runtime_data
+        if ATTR_INPUT in given:
+            await edid_actions.save_profile_from_input(hass, data, call.data[ATTR_INPUT], name)
+        else:
+            await edid_actions.save_profile_from_display(hass, data, call.data[ATTR_OUTPUT], name)
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the actions."""
 
@@ -245,6 +312,41 @@ def async_register_services(hass: HomeAssistant) -> None:
     async def recall_preset(call: ServiceCall) -> None:
         await _handle_recall_preset(hass, call)
 
+    async def save_edid(call: ServiceCall) -> None:
+        await _handle_save_edid(hass, call)
+
+    async def load_edid(call: ServiceCall) -> None:
+        for entry in _edid_entries(hass, call):
+            await edid_actions.load_profile(hass, entry.runtime_data, call.data[ATTR_INPUT], call.data[ATTR_NAME])
+
+    async def delete_edid(call: ServiceCall) -> None:
+        await edid_actions.delete_profile(hass, call.data[ATTR_NAME])
+
+    async def backup_edid(call: ServiceCall) -> None:
+        entries = _edid_entries(hass, call)
+        if len(entries) != 1:
+            raise ServiceValidationError("Choose one switcher to back up.")
+        await edid_actions.backup_inputs(hass, entries[0].runtime_data, call.data[ATTR_NAME])
+
+    async def restore_edid(call: ServiceCall) -> None:
+        for entry in _edid_entries(hass, call):
+            await edid_actions.restore_backup(hass, entry.runtime_data, call.data[ATTR_NAME])
+
+    async def copy_edid(call: ServiceCall) -> None:
+        for entry in _edid_entries(hass, call):
+            await edid_actions.copy_display(hass, entry.runtime_data, call.data[ATTR_OUTPUT], call.data[ATTR_INPUT])
+
+    async def reset_edid(call: ServiceCall) -> None:
+        for entry in _edid_entries(hass, call):
+            await edid_actions.reset_to_default(hass, entry.runtime_data, call.data[ATTR_INPUT])
+
+    hass.services.async_register(DOMAIN, SERVICE_SAVE_EDID_PROFILE, save_edid, schema=_SAVE_EDID_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_LOAD_EDID_PROFILE, load_edid, schema=_LOAD_EDID_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_DELETE_EDID_PROFILE, delete_edid, schema=_DELETE_EDID_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_BACKUP_EDID, backup_edid, schema=_NAME_ONLY_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_RESTORE_EDID, restore_edid, schema=_NAME_ONLY_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_COPY_DISPLAY_EDID, copy_edid, schema=_COPY_EDID_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_RESET_EDID, reset_edid, schema=_RESET_EDID_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SET_ROUTE, set_route, schema=_SET_ROUTE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SET_ROUTING_MODE, set_routing_mode, schema=_ROUTING_MODE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_STORE_PRESET, store_preset, schema=_STORE_SCHEMA)

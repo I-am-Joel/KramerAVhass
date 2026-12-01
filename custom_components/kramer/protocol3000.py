@@ -21,12 +21,21 @@ This module has no Home Assistant imports so it can be tested on its own.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from .edid import (
+    EDID_SIZE,
+    EdidError,
+    build_packets,
+    is_blank,
+    parse_edid_reply,
+    validate,
+)
 from .protocol import (
     QUARANTINE_AFTER,
     KramerCommandError,
@@ -43,6 +52,9 @@ _LOGGER = logging.getLogger(__name__)
 MIN_GAP = 0.2  # seconds the manual asks for between commands
 MAX_BUFFER = 4096  # most bytes kept while waiting for a line end
 SLOW_TIMEOUT = 8.0  # a restart or factory reset can take a few seconds to answer
+EDID_READ_TIMEOUT = 5.0  # reading an EDID takes about a second
+EDID_STEP_TIMEOUT = 3.0  # most time to wait for each step of an EDID load
+EDID_LOAD_TRIES = 3
 
 _PAIR = re.compile(r"(\d+)\s*>\s*(\d+|\*)")
 _LINE = re.compile(r"^~(\d+)@(.*)$")
@@ -187,6 +199,7 @@ class Kramer3000Client(KramerClient):
         reconnect_delay: float = 5.0,
         request_timeout: float = 1.5,
         supports_lock: bool = True,
+        read_edids: bool = True,
     ) -> None:
         """Initialise the client (nothing connects until async_start)."""
         super().__init__(
@@ -209,6 +222,15 @@ class Kramer3000Client(KramerClient):
         self.signal_supported: bool | None = None
         self.display_supported: bool | None = None
         self._last_send = 0.0
+        # EDIDs: what the unit holds for each input, and what each connected display reported
+        self.edids: dict[int, bytes] = {}
+        self.display_edids: dict[int, bytes | None] = {}
+        self.edid_busy = False  # True while an EDID is being loaded
+        self._edid_stale_inputs: set[int] = set(range(1, inputs + 1))
+        self._edid_stale_outputs: set[int] = set(range(1, outputs + 1))
+        self._capture: asyncio.Queue[str] | None = None  # every line goes here while an EDID exchange runs
+        self._edid_reader: asyncio.Task | None = None
+        self._read_edids = read_edids  # False leaves the EDIDs unread until asked (used by tests)
 
     # ------------------------------------------------------------------
     # Request / reply plumbing
@@ -310,6 +332,11 @@ class Kramer3000Client(KramerClient):
 
     def _dispatch_line(self, line: str) -> None:
         """Hand a line to whoever is waiting for it, or treat it as an announcement."""
+        capture = self._capture
+        if capture is not None:
+            if line.strip():
+                capture.put_nowait(line.strip())
+            return
         reply = parse_line(line)
         if reply is None:
             return
@@ -351,9 +378,15 @@ class Kramer3000Client(KramerClient):
             numbers = parse_numbers(args)
             if len(numbers) >= 2 and 1 <= numbers[0] <= self._outputs:
                 self.display = {**self.display, numbers[0]: numbers[1] == 1}
+                if numbers[1] == 1:
+                    self._edid_stale_outputs.add(numbers[0])
+                    self._refresh_event.set()
+                else:
+                    self.display_edids = {**self.display_edids, numbers[0]: None}
                 self._notify()
         elif "protocol start" in reply.text.lower():
             _LOGGER.debug("The device restarted; refreshing")
+            self._mark_edids_stale()
             self._refresh_event.set()
         else:
             _LOGGER.debug("Ignoring %s", reply.text)
@@ -429,6 +462,7 @@ class Kramer3000Client(KramerClient):
         self.preset_defined = dict.fromkeys(range(1, self._preset_slots + 1), False)
         self.preset_contents = {}
         self._contents_stale = True
+        self._mark_edids_stale()  # the default EDIDs are back
         self._refresh_event.set()  # read what the presets hold again
         self._notify()
 
@@ -473,6 +507,7 @@ class Kramer3000Client(KramerClient):
         if not self._identity_done:
             await self._read_identity()
         await self._read_preset_contents_if_due()
+        self._start_edid_reader()
 
     async def _read_preset_list(self) -> None:
         """Read which presets are filled (one command)."""
@@ -604,3 +639,225 @@ class Kramer3000Client(KramerClient):
             what=f"recalling preset {slot}",
         )
         await self._refresh()
+
+    # ------------------------------------------------------------------
+    # EDIDs
+    # ------------------------------------------------------------------
+    #
+    # An EDID reply is several lines (a header, one line of 256 hex bytes, then an OK line) and a load is a
+    # conversation of binary packets, so these run under the request lock with every line captured, which
+    # also keeps the integration's own refresh from sending anything in the middle of a load.
+
+    def _mark_edids_stale(self) -> None:
+        """Read every EDID again at the next refresh."""
+        self._edid_stale_inputs = set(range(1, self._inputs + 1))
+        self._edid_stale_outputs = set(range(1, self._outputs + 1))
+
+    async def _edid_send(self, payload: bytes) -> None:
+        """Write to the unit (the lock is held), keeping the gap the manual asks for."""
+        writer = self._writer
+        if writer is None or writer.is_closing():
+            raise KramerConnectionError("Not connected")
+        loop = asyncio.get_running_loop()
+        wait = MIN_GAP - (loop.time() - self._last_send)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        try:
+            writer.write(payload)
+            await writer.drain()
+        except OSError as err:
+            raise KramerConnectionError(str(err)) from err
+        self._last_send = loop.time()
+
+    async def _edid_wait(self, accept: Callable[[str], bool], timeout: float, collected: list[str] | None = None) -> str:
+        """Wait for a captured line that ``accept`` approves; an error line raises KramerCommandError."""
+        queue = self._capture
+        assert queue is not None  # noqa: S101
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        while True:
+            remaining = end - loop.time()
+            if remaining <= 0:
+                raise KramerTimeoutError("No reply from the unit (EDID)")
+            try:
+                line = await asyncio.wait_for(queue.get(), remaining)
+            except TimeoutError as err:
+                raise KramerTimeoutError("No reply from the unit (EDID)") from err
+            self.last_reply = datetime.now(UTC)
+            if collected is not None:
+                collected.append(line)
+            if accept(line):
+                return line
+            reply = parse_line(line)
+            if reply is not None and reply.error is not None:
+                raise KramerCommandError(f"Unit reported: {describe_error(reply.error)} (EDID)")
+
+    async def _edid_read_locked(self, command: str, tag: str, number: int) -> bytes:
+        """Send #GEDID / #GEDID-EXT and return the 256 bytes (the lock is held and capture is on)."""
+        lines: list[str] = []
+        done = re.compile(rf"^~\d+@{re.escape(tag)}\s+{number}\s+OK\s*$", re.IGNORECASE)
+        await self._edid_send(f"#{command} {number}\r".encode())
+        await self._edid_wait(lambda line: bool(done.match(line)), EDID_READ_TIMEOUT, lines)
+        return parse_edid_reply(lines)
+
+    async def _edid_read(self, command: str, tag: str, number: int) -> bytes:
+        """Read one EDID, holding the lock for the whole multi-line reply."""
+        async with self._lock:
+            self._capture = asyncio.Queue()
+            try:
+                data = await self._edid_read_locked(command, tag, number)
+            except KramerError as err:
+                self._record_error(str(err))
+                raise
+            finally:
+                self._capture = None
+        if len(data) != EDID_SIZE:
+            message = f"The unit sent {len(data)} bytes of EDID, not {EDID_SIZE}"
+            self._record_error(message)
+            raise KramerCommandError(message)
+        return data
+
+    async def async_read_edid(self, input_number: int) -> bytes:
+        """Read the EDID the unit holds for an input."""
+        data = await self._edid_read("GEDID", "GEDID", input_number)
+        self.edids = {**self.edids, input_number: data}
+        self._edid_stale_inputs.discard(input_number)
+        self._notify()
+        return data
+
+    async def async_read_display_edid(self, output: int) -> bytes | None:
+        """Read the EDID of the display on an output; None when no display answers."""
+        data = await self._edid_read("GEDID-EXT", "GEDID-EXT", output)
+        shown = None if is_blank(data) else data
+        self.display_edids = {**self.display_edids, output: shown}
+        self._edid_stale_outputs.discard(output)
+        self._notify()
+        return shown
+
+    def _start_edid_reader(self) -> None:
+        """Read any EDIDs not read yet in the background, so a refresh is not held up by them."""
+        if self._read_edids and (self._edid_stale_inputs or self._edid_stale_outputs) and (
+            self._edid_reader is None or self._edid_reader.done()
+        ):
+            self._edid_reader = asyncio.create_task(self._read_edids_if_due())
+
+    async def async_stop(self) -> None:
+        """Stop the background tasks and close the connection."""
+        reader, self._edid_reader = self._edid_reader, None
+        if reader is not None:
+            reader.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reader
+        await super().async_stop()
+
+    async def _read_edids_if_due(self) -> None:
+        """Read the EDIDs not read yet (the first refresh, after a load, a reset or a display being connected)."""
+        for number in sorted(self._edid_stale_inputs):
+            try:
+                await self.async_read_edid(number)
+            except KramerError:
+                return
+        for number in sorted(self._edid_stale_outputs):
+            if not self.display.get(number):
+                self._edid_stale_outputs.discard(number)
+                self.display_edids = {**self.display_edids, number: None}
+                continue
+            try:
+                await self.async_read_display_edid(number)
+            except KramerError:
+                return
+        self._notify()
+
+    async def _edid_recover(self) -> None:
+        """After a failed load the unit may still be waiting for packets: the first text it gets is refused, then it is normal."""
+        queue = self._capture
+        assert queue is not None  # noqa: S101
+        for _ in range(2):
+            try:
+                await self._edid_send(b"#PROT-VER?\r")
+                await self._edid_wait(lambda line: "PROT-VER" in line.upper(), 1.5)
+                return
+            except KramerCommandError:
+                continue  # the expected refusal
+            except KramerTimeoutError:
+                continue
+        while not queue.empty():
+            queue.get_nowait()
+
+    async def _edid_load_once(self, input_number: int, data: bytes) -> None:
+        """One attempt at loading (the lock is held and capture is on); raises if any step fails."""
+        await self._edid_send(f"#LDEDID {input_number},{len(data)}\r".encode())
+        await self._edid_wait(lambda line: "READY" in line.upper(), EDID_STEP_TIMEOUT)
+        for index, packet in enumerate(build_packets(data), start=1):
+            await self._edid_send(packet)
+            ack = re.compile(rf"^~0*{index}\s+OK\s*$", re.IGNORECASE)
+            await self._edid_wait(lambda line, ack=ack: bool(ack.match(line)), EDID_STEP_TIMEOUT)
+        final = re.compile(rf"LDEDID\s+{input_number}\s*,\s*{len(data)}\s+OK", re.IGNORECASE)
+        await self._edid_wait(lambda line: bool(final.search(line)), EDID_STEP_TIMEOUT)
+
+    async def async_load_edid(self, input_number: int, data: bytes) -> None:
+        """Load an EDID onto an input, check it by reading it back, and try up to three times.
+
+        Raises KramerCommandError if the EDID is not valid or the unit did not accept it. Nothing else is sent
+        to the unit while this runs.
+        """
+        try:
+            validate(data)
+        except EdidError as err:
+            raise KramerCommandError(str(err)) from err
+        if not 1 <= input_number <= self._inputs:
+            raise KramerCommandError(f"There is no input {input_number}")
+        self._check_not_reading()
+        self.edid_busy = True
+        self._notify()
+        try:
+            async with self._lock:
+                self._capture = asyncio.Queue()
+                try:
+                    for attempt in range(1, EDID_LOAD_TRIES + 1):
+                        try:
+                            await self._edid_load_once(input_number, data)
+                            await asyncio.sleep(0.3)
+                            held = await self._edid_read_locked("GEDID", "GEDID", input_number)
+                        except (KramerTimeoutError, KramerCommandError) as err:
+                            _LOGGER.debug("EDID load attempt %s of %s failed: %s", attempt, EDID_LOAD_TRIES, err)
+                            await self._edid_recover()
+                            continue
+                        if held == data:
+                            self.edids = {**self.edids, input_number: data}
+                            self._edid_stale_inputs.discard(input_number)
+                            return
+                        _LOGGER.debug("EDID read back after attempt %s did not match", attempt)
+                    message = f"The unit did not accept the EDID after {EDID_LOAD_TRIES} tries"
+                    self._record_error(message)
+                    raise KramerCommandError(message)
+                finally:
+                    self._capture = None
+        finally:
+            self.edid_busy = False
+            self._edid_stale_inputs.add(input_number)  # read it from the unit again to be sure what it holds
+            self._refresh_event.set()
+            self._notify()
+
+    async def async_copy_display_edid(self, output: int, input_number: int) -> None:
+        """Copy the EDID of the display on an output to an input."""
+        self._check_not_reading()
+        await self._request3(
+            f"CPEDID {output},{input_number}",
+            "CPEDID",
+            what=f"copying the EDID of output {output} to input {input_number}",
+            timeout=SLOW_TIMEOUT,
+        )
+        self._edid_stale_inputs.add(input_number)
+        await self.async_read_edid(input_number)
+
+    async def async_reset_edid_to_default(self, input_number: int) -> None:
+        """Put the unit's default EDID on an input, by copying from an output that has no display."""
+        self._check_not_reading()
+        await self._read_cables()
+        empty = [output for output in range(1, self._outputs + 1) if self.display.get(output) is False]
+        if not empty:
+            raise KramerCommandError(
+                "Every output has a display connected, so the default cannot be copied. Restore a backup instead."
+            )
+        await self.async_copy_display_edid(empty[0], input_number)

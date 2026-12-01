@@ -24,6 +24,9 @@ from .entity import (
     source_options,
     source_options_for_status,
 )
+from .edid_entity import KramerEdidProfileSelect
+from .edid_store import async_get_store
+from .p3000_entity import is_3000
 from .protocol import MODE_AFV, MODE_BREAKAWAY
 from .sp11d_entity import build as sp11d_build
 from .vp436_entity import build as vp436_build
@@ -67,6 +70,9 @@ async def async_setup_entry(
             entities.append(KramerLevelSelect(entry, number, name))
     if data.supports_modes:
         entities.append(KramerModeSelect(entry))
+    if is_3000(data):
+        store = await async_get_store(hass)
+        entities.extend(KramerEdidProfileSelect(entry, n, name, store) for n, name in enumerate(data.input_names, start=1))
     async_add_entities(entities)
 
 

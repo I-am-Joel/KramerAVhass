@@ -15,7 +15,7 @@ from custom_components.kramer.protocol3000 import (
     parse_pairs,
 )
 
-from .vs44hn_sim import Vs44hnSim
+from .vs44hn_sim import Vs44hnSim, make_edid
 
 
 @pytest.fixture
@@ -30,7 +30,16 @@ async def sim():
 async def make_client(sim: Vs44hnSim, **kwargs) -> Kramer3000Client:
     """Start a client against the simulator and wait for its first full read."""
     client = Kramer3000Client(
-        "127.0.0.1", sim.port, 4, 4, preset_slots=8, refresh_interval=30, reconnect_delay=0.2, request_timeout=0.5, **kwargs
+        "127.0.0.1",
+        sim.port,
+        4,
+        4,
+        preset_slots=8,
+        refresh_interval=30,
+        reconnect_delay=0.2,
+        request_timeout=0.5,
+        read_edids=kwargs.pop("read_edids", False),
+        **kwargs,
     )
     await client.async_start()
     assert await client.async_wait_ready(5)
@@ -316,5 +325,113 @@ async def test_line_buffer_is_capped(sim: Vs44hnSim) -> None:
         await asyncio.sleep(0.1)
         sim.announce("VID 3>1")
         await until(lambda: client.routes[1] == 3)
+    finally:
+        await client.async_stop()
+
+
+# ----------------------------------------------------------------------
+# EDID
+# ----------------------------------------------------------------------
+
+
+async def test_edid_read_input_and_display(sim: Vs44hnSim) -> None:
+    """GEDID and GEDID-EXT replies span several lines; a blank (all FF) display EDID reads as no display."""
+    sim.display[3] = 0
+    sim.display_edid[3] = None
+    client = await make_client(sim, read_edids=True)
+    try:
+        assert await client.async_read_edid(2) == sim.edid[2]
+        assert await client.async_read_display_edid(1) == sim.display_edid[1]
+        assert await client.async_read_display_edid(3) is None
+        await until(lambda: client.edids.get(1) == sim.edid[1] and 3 in client.display_edids)
+        assert client.display_edids[3] is None
+    finally:
+        await client.async_stop()
+
+
+async def test_edid_load_and_check(sim: Vs44hnSim) -> None:
+    """A load sends 62-byte packets with acknowledgements and the EDID is read back."""
+    new = make_edid("Yamaha", 1920, 1080)
+    client = await make_client(sim)
+    try:
+        await client.async_load_edid(2, new)
+        assert sim.edid[2] == new
+        await until(lambda: client.edids.get(2) == new)
+        assert not client.edid_busy
+    finally:
+        await client.async_stop()
+
+
+async def test_edid_load_retries_then_succeeds(sim: Vs44hnSim) -> None:
+    """A refused load is tried again (the first text sent afterwards is refused, then the unit is normal)."""
+    new = make_edid("Retry")
+    sim.fail_loads = 2
+    client = await make_client(sim)
+    try:
+        await client.async_load_edid(1, new)
+        assert sim.edid[1] == new
+    finally:
+        await client.async_stop()
+
+
+async def test_edid_load_gives_up_after_three_tries(sim: Vs44hnSim) -> None:
+    """After three refusals the error says so and the input keeps its previous EDID."""
+    before = sim.edid[1]
+    sim.fail_loads = 99
+    client = await make_client(sim)
+    try:
+        with pytest.raises(KramerCommandError, match="three tries|3 tries"):
+            await client.async_load_edid(1, make_edid("Never"))
+        assert sim.edid[1] == before
+        await client.async_set_route(1, 2)  # the unit is usable again straight away
+    finally:
+        await client.async_stop()
+
+
+async def test_edid_load_refuses_invalid(sim: Vs44hnSim) -> None:
+    """An EDID that fails the checks is never sent."""
+    client = await make_client(sim)
+    try:
+        bad = bytearray(make_edid())
+        bad[20] ^= 0xFF
+        with pytest.raises(KramerCommandError):
+            await client.async_load_edid(1, bytes(bad))
+        assert not any(line.startswith("#LDEDID") for line in sim.log)
+    finally:
+        await client.async_stop()
+
+
+async def test_edid_copy_and_reset_to_default(sim: Vs44hnSim) -> None:
+    """Copy a display's EDID to an input; the default comes from an output with no display."""
+    sim.display[4] = 0
+    sim.display_edid[4] = None
+    client = await make_client(sim)
+    try:
+        await client.async_copy_display_edid(1, 3)
+        assert sim.edid[3] == sim.display_edid[1]
+        await client.async_reset_edid_to_default(3)
+        assert sim.edid[3] == sim.default_edid
+        sim.display[4] = 1
+        await client._read_cables()
+        sim.display = dict.fromkeys(sim.display, 1)
+        client.display = dict.fromkeys(client.display, True)
+        sim.display_edid[4] = make_edid("TV4")
+        with pytest.raises(KramerCommandError, match="Restore a backup"):
+            await client.async_reset_edid_to_default(3)
+    finally:
+        await client.async_stop()
+
+
+async def test_refresh_is_held_back_during_a_load(sim: Vs44hnSim) -> None:
+    """No other command reaches the unit between #LDEDID and the final OK."""
+    client = await make_client(sim)
+    try:
+        sim.log.clear()
+        load = asyncio.create_task(client.async_load_edid(1, make_edid("Quiet")))
+        await asyncio.sleep(0.05)
+        route = asyncio.create_task(client.async_set_route(1, 3))
+        await asyncio.gather(load, route)
+        order = [line for line in sim.log if line.startswith(("#LDEDID", "#VID 3", "#GEDID"))]
+        assert order.index("#LDEDID 1,256") < order.index("#GEDID 1") < [i for i, line in enumerate(order) if line.startswith("#VID")][0]
     finally:
         await client.async_stop()

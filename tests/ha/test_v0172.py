@@ -426,11 +426,23 @@ def test_services_have_no_device_filter_on_their_targets() -> None:
 
     folder = Path(__file__).parents[2] / "custom_components" / "kramer"
     services = yaml.safe_load((folder / "services.yaml").read_text())
-    assert set(services) == {"set_route", "store_preset", "recall_preset", "set_routing_mode"}
+    assert set(services) == {
+        "set_route",
+        "store_preset",
+        "recall_preset",
+        "set_routing_mode",
+        "save_edid_profile",
+        "load_edid_profile",
+        "delete_edid_profile",
+        "backup_edid_inputs",
+        "restore_edid_backup",
+        "copy_display_edid",
+        "reset_input_edid",
+    }
     for name, service in services.items():
         target = service.get("target") or {}
         assert "device" not in target, name
         selector.TargetSelector.CONFIG_SCHEMA(target)
     manifest = json.loads((folder / "manifest.json").read_text())
     assert manifest["categories"] == ["media_entertainment"]
-    assert manifest["version"].startswith(("0.17.", "0.18."))
+    assert manifest["version"].startswith(("0.17.", "0.18.", "0.19."))

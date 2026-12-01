@@ -67,3 +67,104 @@ set_routing_mode:
             - afv
             - breakaway
           translation_key: routing_mode
+
+save_edid_profile:
+  target: {}
+  fields:
+    name:
+      required: true
+      example: "Yamaha 1080p 50/60 Hz"
+      selector:
+        text:
+    input:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 16
+          mode: box
+    output:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 16
+          mode: box
+    text:
+      required: false
+      selector:
+        text:
+          multiline: true
+    file:
+      required: false
+      example: "/config/edid/tv.bin"
+      selector:
+        text:
+
+load_edid_profile:
+  target: {}
+  fields:
+    name:
+      required: true
+      selector:
+        text:
+    input:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 16
+          mode: box
+
+delete_edid_profile:
+  fields:
+    name:
+      required: true
+      selector:
+        text:
+
+backup_edid_inputs:
+  target: {}
+  fields:
+    name:
+      required: true
+      example: "Before moving the Yamaha"
+      selector:
+        text:
+
+restore_edid_backup:
+  target: {}
+  fields:
+    name:
+      required: true
+      selector:
+        text:
+
+copy_display_edid:
+  target: {}
+  fields:
+    output:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 16
+          mode: box
+    input:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 16
+          mode: box
+
+reset_input_edid:
+  target: {}
+  fields:
+    input:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 16
+          mode: box

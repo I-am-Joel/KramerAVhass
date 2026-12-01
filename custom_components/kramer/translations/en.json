@@ -16,7 +16,7 @@
         }
       },
       "other": {
-        "title": "Other model (Protocol 2000)",
+        "title": "Other Protocol 2000 switcher",
         "description": "Configure your switcher. If you don't know how many presets it supports you can leave it at 0 and change it later using \"Reconfigure\".",
         "data": {
           "model_name": "Model name",
@@ -27,7 +27,7 @@
         }
       },
       "other_3000": {
-        "title": "Other model (Protocol 3000)",
+        "title": "Other Protocol 3000 switcher",
         "description": "The device did not report its size. Enter it here. If you don't know how many presets it supports you can leave it at 0 and change it later using \"Reconfigure\".",
         "data": {
           "model_name": "Model name",
@@ -85,7 +85,8 @@
         "title": "Configuration",
         "menu_options": {
           "names": "Input and output names",
-          "presets": "Presets"
+          "presets": "Presets",
+          "edid": "EDID profiles"
         },
         "description": "**{name} configuration**\n\n{notes}"
       },
@@ -158,6 +159,78 @@
       "init_notes": {
         "title": "Configuration",
         "description": "**{name} configuration**\n\n{notes}"
+      },
+      "edid": {
+        "title": "EDID profiles",
+        "description": "**Current EDIDs**\n\n{summary}",
+        "menu_options": {
+          "edid_save": "Save an EDID under a name",
+          "edid_load": "Load a saved EDID profile onto an input",
+          "edid_backup": "Back up the EDIDs on all inputs",
+          "edid_restore": "Restore an EDID backup",
+          "edid_delete": "Delete a saved profile or backup",
+          "edid_copy": "Copy a display's EDID to an input",
+          "edid_reset": "Reset an input to the default EDID"
+        }
+      },
+      "edid_save": {
+        "title": "Save an EDID",
+        "description": "Saves an EDID under a name in Home Assistant. Nothing is changed on the unit.\n\nOnly 256-byte EDIDs (a base block and one extension block) are accepted. Pasted text can be hex bytes in any layout. A file can be 256 raw bytes or hex text, and must be in a folder Home Assistant is allowed to read.\n\n{error}",
+        "data": {
+          "name": "Name (up to 40 characters)",
+          "source": "Where the EDID comes from",
+          "text": "Hex text (only for Pasted hex text)",
+          "file": "File path (only for A file)"
+        }
+      },
+      "edid_load": {
+        "title": "Load an EDID profile",
+        "description": "Puts a saved EDID on an input. The EDID the input has now is kept as \"Previous - input N\" so this can be undone. The unit's own checks and a read-back confirm the load, with up to three tries.\n\n{error}",
+        "data": {
+          "input": "Input",
+          "profile": "EDID profile",
+          "confirm": "Yes, load this EDID"
+        }
+      },
+      "edid_backup": {
+        "title": "Back up input EDIDs",
+        "description": "Reads the EDID of every input from the unit now and saves them together under a name, so they can be put back after a reset.\n\n{error}",
+        "data": {
+          "name": "Backup name (up to 40 characters)"
+        }
+      },
+      "edid_restore": {
+        "title": "Restore an EDID backup",
+        "description": "Puts every EDID in the backup back on its input. Inputs that already hold it are left alone. Each EDID replaced is kept as \"Previous - input N\".\n\n{error}",
+        "data": {
+          "backup": "Backup",
+          "confirm": "Yes, restore these EDIDs"
+        }
+      },
+      "edid_delete": {
+        "title": "Delete a profile or backup",
+        "description": "Removes the name from Home Assistant only. The unit is not changed, and EDIDs already loaded stay as they are.\n\n{error}",
+        "data": {
+          "item": "Profile or backup",
+          "confirm": "Yes, delete it from Home Assistant"
+        }
+      },
+      "edid_copy": {
+        "title": "Copy a display's EDID to an input",
+        "description": "Copies the EDID of the display on the chosen output to the chosen input, so the source sends what that display can show. The EDID the input has now is kept as \"Previous - input N\".\n\n{error}",
+        "data": {
+          "output": "Output (the display)",
+          "input": "Input",
+          "confirm": "Yes, copy it"
+        }
+      },
+      "edid_reset": {
+        "title": "Reset an input to the default EDID",
+        "description": "Puts the unit's default EDID on the input. This works only while at least one output has no display connected. If every output has a display, restore a backup instead.\n\n{error}",
+        "data": {
+          "input": "Input",
+          "confirm": "Yes, reset this input"
+        }
       }
     },
     "error": {
@@ -169,13 +242,16 @@
       "description_required": "Enter a description, or go back and choose Forget.",
       "description_too_long": "Keep the description to 60 characters or fewer.",
       "description_numeric": "A description cannot be only digits, because digits mean a preset number.",
-      "description_duplicate": "Another preset already has that description."
+      "description_duplicate": "Another preset already has that description.",
+      "edid_problem": "{error}"
     },
     "abort": {
       "unit_unavailable": "The unit is not answering, so its presets cannot be shown. Try again when it is connected.",
       "slot_blank": "Preset {preset} is empty, so there is nothing to recall.",
       "preset_stored": "Stored the present setup in preset {preset}.",
-      "preset_recalled": "Recalled preset {preset}."
+      "preset_recalled": "Recalled preset {preset}.",
+      "edid_done": "{message}",
+      "edid_none_saved": "Nothing has been saved yet."
     }
   },
   "entity": {
@@ -321,6 +397,100 @@
         "mode": {
           "name": "Mode",
           "description": "Audio follows video, or Breakaway (audio and video routed separately)."
+        }
+      }
+    },
+    "save_edid_profile": {
+      "name": "Save EDID profile",
+      "description": "Saves an EDID from an input, a display, pasted text or a file under a name.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "A new name of up to 40 characters."
+        },
+        "input": {
+          "name": "Input",
+          "description": "Save the EDID this input holds now. Target the switcher too."
+        },
+        "output": {
+          "name": "Output",
+          "description": "Save the EDID of the display on this output. Target the switcher too."
+        },
+        "text": {
+          "name": "Hex text",
+          "description": "A 256-byte EDID as hex text."
+        },
+        "file": {
+          "name": "File",
+          "description": "Path of a file of 256 raw bytes or hex text, in a folder Home Assistant may read."
+        }
+      }
+    },
+    "load_edid_profile": {
+      "name": "Load EDID profile",
+      "description": "Loads a saved EDID profile onto an input.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The saved profile."
+        },
+        "input": {
+          "name": "Input",
+          "description": "Input number."
+        }
+      }
+    },
+    "delete_edid_profile": {
+      "name": "Delete EDID profile",
+      "description": "Removes a saved profile from Home Assistant. The unit is not changed.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The saved profile."
+        }
+      }
+    },
+    "backup_edid_inputs": {
+      "name": "Back up input EDIDs",
+      "description": "Saves the EDIDs currently on all inputs under a name.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "A new name of up to 40 characters."
+        }
+      }
+    },
+    "restore_edid_backup": {
+      "name": "Restore EDID backup",
+      "description": "Puts a saved set of input EDIDs back on the unit.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The saved backup."
+        }
+      }
+    },
+    "copy_display_edid": {
+      "name": "Copy display EDID to input",
+      "description": "Copies the EDID of the display on an output to an input.",
+      "fields": {
+        "output": {
+          "name": "Output",
+          "description": "Output number."
+        },
+        "input": {
+          "name": "Input",
+          "description": "Input number."
+        }
+      }
+    },
+    "reset_input_edid": {
+      "name": "Reset input EDID to default",
+      "description": "Puts the unit's default EDID on an input. Needs an output with no display connected.",
+      "fields": {
+        "input": {
+          "name": "Input",
+          "description": "Input number."
         }
       }
     }

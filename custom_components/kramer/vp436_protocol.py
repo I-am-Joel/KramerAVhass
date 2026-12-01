@@ -98,12 +98,17 @@ class Vp436CommandError(KramerCommandError):
         super().__init__(message)
 
 
+MAX_BUFFER = 4096  # most bytes kept while waiting for a line end (a bridge that never sends one cannot grow it)
+
+
 def parse_lines(buffer: bytearray) -> list[str]:
     """Remove complete lines (ended by CR or LF) from the buffer and return them, tidied."""
     lines: list[str] = []
     while True:
         match = re.search(rb"[\r\n]", buffer)
         if match is None:
+            if len(buffer) > MAX_BUFFER:
+                del buffer[:-MAX_BUFFER]
             return lines
         raw = bytes(buffer[: match.start()])
         del buffer[: match.end()]

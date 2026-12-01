@@ -7,8 +7,9 @@
  * Not written by, or endorsed by, Kramer AV. MIT licence. Fonts: SIL Open Font Licence (see FONT-LICENCES.md).
  */
 
-const CARD_VERSION = "0.1.5";
-const MSG_NOT_FOUND = "Selected sensor not found. Check if device or integration is offline and that the sensor name is correct.";
+const CARD_VERSION = "0.1.6";
+const MSG_NOT_FOUND = "Selected sensor not found. Check that you are using the correct Kramer status sensor.";
+const MSG_UNAVAILABLE = "Sensor unavailable. Check that the device and the Kramer integration are online.";
 const MSG_WRONG = "Selected sensor is incorrect. A Kramer Status sensor must be selected.";
 const CARD_TYPE = "kramerav-matrix-panel-card";
 const EDITOR_TYPE = "kramerav-matrix-panel-card-editor";
@@ -197,6 +198,16 @@ const CSS = `
 .seg { fill: var(--led); opacity: .11; }
 .seg.on { opacity: 1; filter: drop-shadow(0 0 .35cqw var(--led)); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wrap { position: relative; }
+.panel.offline .key, .panel.offline .num, .panel.offline .cap { opacity: .16; pointer-events: none; }
+.panel.offline .seg.on { opacity: .11; filter: none; }
+.panel.offline .lcd { background: #1c2411; color: #b6d23c; box-shadow: inset 0 0 0 .22cqw #0a0c07; }
+.offmsg {
+  position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); z-index: 2; pointer-events: none;
+  padding: 2.4cqw 9cqw; text-align: center; background: rgba(8, 10, 13, .92); color: #f1f3f5;
+  font: 600 2.5cqw/1.35 system-ui, sans-serif; letter-spacing: .02em;
+}
+.offmsg[hidden] { display: none; }
 .err { padding: 12px 16px; font: 14px/1.4 system-ui, sans-serif; color: #b3261e; }
 `;
 
@@ -266,6 +277,7 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       ...config,
       buttons_per_row: perRow,
       rack_ears: config.rack_ears !== false,
+      inputs_first: config.inputs_first === true,
       lock_button: config.lock_button !== false,
       show_function: config.show_function !== false,
       show_mode: config.show_mode !== false,
@@ -322,10 +334,45 @@ class KramerAvMatrixPanelCard extends HTMLElement {
     return !!s && s.state !== "unavailable" && s.state !== "unknown" && s.state !== "offline";
   }
 
+  /* What the card last saw of this sensor while it was available, kept in this browser so the panel can still be drawn. */
+  _memoryKey() {
+    return `${CARD_TYPE}:last:${this._config.entity}`;
+  }
+
+  _remember(u) {
+    const keep = {
+      model: u.model, firmware: u.firmware, inputs: u.inputs, outputs: u.outputs, modes: u.modes, audio: u.audio,
+      off: u.off, slots: u.slots, vin: u.vin, ain: u.ain, vout: u.vout, aout: u.aout,
+    };
+    const text = JSON.stringify(keep);
+    if (text !== this._remembered) {
+      this._remembered = text;
+      storageSet(this._memoryKey(), text);
+    }
+  }
+
+  /* The last-known layout (blank routes), or a generic blank 8 x 8 panel if this sensor was never seen by this browser. */
+  _lastKnown() {
+    let keep = null;
+    try {
+      keep = JSON.parse(storageGet(this._memoryKey()) || "null");
+    } catch (err) {
+      keep = null;
+    }
+    const generic = {
+      model: "", firmware: "", inputs: 8, outputs: 8, modes: false, audio: false, off: false, slots: 0,
+      vin: [], ain: [], vout: [], aout: [],
+    };
+    const k = keep && Number(keep.inputs) > 0 && Number(keep.outputs) > 0 ? { ...generic, ...keep } : generic;
+    return { ...k, ok: true, offline: true, filled: [], mode: null, vr: [], ar: [] };
+  }
+
   _unit() {
     const s = this._state();
     const a = (s && s.attributes) || {};
     const f = a.features || {};
+    const gone = !s || s.state === "unavailable" || s.state === "unknown";
+    if (gone && !("video_routes" in a)) return this._lastKnown();
     const presets = a.presets || {};
     const inputs = Number(a.inputs) || 0;
     const outputs = Number(a.outputs) || 0;
@@ -403,18 +450,17 @@ class KramerAvMatrixPanelCard extends HTMLElement {
     if (!u.ok) {
       this._sig = "";
       this._els = null;
-      const st = this._state();
-      const bad = !st || st.state === "unavailable" || st.state === "unknown" ? MSG_NOT_FOUND : MSG_WRONG;
-      this._root.innerHTML = `<style>${CSS}</style><div class="err">${bad}</div>`;
+      this._root.innerHTML = `<style>${CSS}</style><div class="err">${MSG_WRONG}</div>`;
       return;
     }
+    if (!u.offline && this._online()) this._remember(u);
     const c = this._config;
     const perRow = this._perRow(u);
     const users = c.show_custom_buttons
       ? c.user_buttons.map((b, i) => (b && !b.hidden && (b.label || b.action) ? i : -1)).filter((i) => i >= 0)
       : [];
     const sig = JSON.stringify([
-      u.inputs, u.outputs, u.modes, u.audio, u.off, u.slots > 0, perRow, c.rack_ears, c.lock_button,
+      u.inputs, u.outputs, u.modes, u.audio, u.off, u.slots > 0, perRow, c.rack_ears, c.inputs_first, c.lock_button,
       c.show_window, c.show_segments, c.show_model_text, c.user_heading, users, c.show_function, c.show_mode,
       users.some((i) => c.user_buttons[i].enforce_take),
     ]);
@@ -498,18 +544,24 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       "</div>" +
       '<div class="right">' +
       (single
-        ? ""
-        : '<div class="hdr">OUTPUT</div>' +
-          rowsOf(u.outputs, (i) => cell("out", i), c.show_segments ? pair : null) +
-          '<div class="hdr" style="margin-top:1.2cqw">INPUT</div>') +
-      rowsOf(u.inputs, (i) => cell("in", i), null) +
+        ? rowsOf(u.inputs, (i) => cell("in", i), null)
+        : c.inputs_first
+          ? '<div class="hdr">INPUT</div>' +
+            rowsOf(u.inputs, (i) => cell("in", i), null) +
+            '<div class="hdr" style="margin-top:1.2cqw">OUTPUT</div>' +
+            rowsOf(u.outputs, (i) => cell("out", i), c.show_segments ? pair : null)
+          : '<div class="hdr">OUTPUT</div>' +
+            rowsOf(u.outputs, (i) => cell("out", i), c.show_segments ? pair : null) +
+            '<div class="hdr" style="margin-top:1.2cqw">INPUT</div>' +
+            rowsOf(u.inputs, (i) => cell("in", i), null)) +
       "</div>" +
       (c.show_model_text ? '<div class="foot" id="foot"></div>' : "") +
-      "</section></div>";
+      '</section><div class="offmsg" role="alert" hidden></div></div>';
 
     const q = (sel) => Array.from(this._root.querySelectorAll(sel));
     this._els = {
       panel: this._root.querySelector(".panel"),
+      offmsg: this._root.querySelector(".offmsg"),
       lcd: this._root.getElementById ? this._root.getElementById("lcd") : null,
       msg: this._root.querySelector(".msg"),
       foot: this._root.getElementById("foot"),
@@ -595,6 +647,11 @@ class KramerAvMatrixPanelCard extends HTMLElement {
     panel.style.setProperty("--together", c.colors.together);
     panel.style.setProperty("--led", c.segment_color);
     panel.classList.toggle("locked", this._locked);
+    panel.classList.toggle("offline", !online);
+    if (e.offmsg) {
+      e.offmsg.hidden = online;
+      if (!online) e.offmsg.textContent = this._state() ? MSG_UNAVAILABLE : MSG_NOT_FOUND;
+    }
     if (e.foot) e.foot.textContent = upper(c.model_text || u.model);
 
     const single = u.outputs === 1;
@@ -1294,6 +1351,10 @@ class KramerAvMatrixPanelCardEditor extends HTMLElement {
       h("select", { onchange: (e) => this._set(["buttons_per_row"], e.target.value ? Number(e.target.value) : undefined) },
         [h("option", { value: "", text: "Automatic" })].concat(PER_ROW.map((n) =>
           h("option", { value: String(n), text: String(n), selected: Number(c.buttons_per_row) === n }))))));
+    if (!single) {
+      box.appendChild(this._check("Display input row above output row", ["inputs_first"], c.inputs_first === true));
+      box.appendChild(h("p", { class: "note", text: "Puts the input row on top and the output row underneath. Off keeps the current Kramer layout." }));
+    }
     box.appendChild(this._check("Rack-mount ears", ["rack_ears"], c.rack_ears !== false));
     box.appendChild(this._check("Status window", ["show_window"], c.show_window !== false));
     if (!single) {

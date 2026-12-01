@@ -64,6 +64,7 @@ from .models import (
     MAX_PRESET_SLOTS,
     MODELS,
     OTHER,
+    OTHER_3000,
     PROTOCOL_2BYTE,
     SP11D_KEY,
     SP11D_NAME,
@@ -74,6 +75,7 @@ from .models import (
     default_name_for,
     default_port_for,
     dip8_address,
+    is_protocol_3000,
     is_sp11d,
     is_vp436,
     is_vp729,
@@ -101,6 +103,7 @@ from .sp11d_protocol import async_probe_sp11d
 from .twobyte import async_probe_two_byte
 from .vp436_protocol import async_probe_vp436
 from .vp729_protocol import async_probe_vp729
+from .protocol3000 import async_probe_3000
 
 CONF_NAME = "name"
 
@@ -130,6 +133,11 @@ def _no_reply_key(vp729: bool, sp11d: bool, vp436: bool = False) -> str:
     return "no_reply_vp729" if vp729 else "no_reply_sp11d" if sp11d else "no_reply"
 
 
+def _no_reply_3000_key(data: dict[str, Any]) -> str:
+    """Return the "connected, but no answer" error for a Protocol 3000 matrix (the VS-44HN has its own advice)."""
+    return "no_reply_vs44hn" if data.get(CONF_MODEL) == "vs-44hn" else "no_reply_3000"
+
+
 class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle setup and reconfiguration."""
 
@@ -143,6 +151,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
         self._shared_ok = False
         self._pending: dict[str, Any] | None = None
         self._shared_names = ""
+        self._found: dict[str, Any] = {}
 
     # -- helpers --------------------------------------------------------
 
@@ -162,6 +171,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
         host, port = data[CONF_HOST], data[CONF_PORT]
         machine = data.get(CONF_MACHINE, DEFAULT_MACHINE)
         skip_probe = False
+        p3000 = is_protocol_3000(data)
         if self.source == "reconfigure":
             old = self._get_reconfigure_entry().data
             skip_probe = (
@@ -170,6 +180,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
                 and (
                     vp729
                     or vp436
+                    or p3000
                     or (old.get(CONF_DIP8) == data.get(CONF_DIP8) if sp11d else int(old.get(CONF_MACHINE, 0)) == machine)
                 )
             )
@@ -181,18 +192,20 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
                     await async_probe_vp436(host, port)
                 elif sp11d:
                     await async_probe_sp11d(host, port, dip8_address(data.get(CONF_DIP8)))
+                elif is_protocol_3000(data):
+                    self._found = await async_probe_3000(host, port)
                 elif resolve_protocol(data) == PROTOCOL_2BYTE:
                     await async_probe_two_byte(host, port, machine, MODELS[resolve_model_key(data.get(CONF_MODEL))].reply_id)
                 else:
                     await async_probe(host, port, machine)
             except KramerTimeoutError:
-                errors["base"] = _no_reply_key(vp729, sp11d, vp436)
+                errors["base"] = _no_reply_3000_key(data) if p3000 else _no_reply_key(vp729, sp11d, vp436)
                 return None
             except KramerConnectionError:
                 errors["base"] = "cannot_connect"
                 return None
             except KramerError:
-                errors["base"] = _no_reply_key(vp729, sp11d, vp436)
+                errors["base"] = _no_reply_3000_key(data) if p3000 else _no_reply_key(vp729, sp11d, vp436)
                 return None
 
         title = data.pop(CONF_NAME)
@@ -224,7 +237,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
         """Show the model screen."""
         choices = [key for key, _ in model_choices()]
         current = cur.get(CONF_MODEL)
-        default = resolve_model_key(current) or (current if current in (OTHER, VP729_KEY, SP11D_KEY, VP436_KEY) else choices[0])
+        default = resolve_model_key(current) or (current if current in (OTHER, OTHER_3000, VP729_KEY, SP11D_KEY, VP436_KEY) else choices[0])
         schema = vol.Schema({vol.Required(CONF_MODEL, default=default): _model_selector()})
         step = "reconfigure" if self.source == "reconfigure" else "user"
         return self.async_show_form(step_id=step, data_schema=schema, errors=errors)
@@ -291,6 +304,43 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
             elif vp436:
                 self._data.pop(CONF_MACHINE, None)
                 self._data.update({CONF_MODEL: VP436_KEY, CONF_MODEL_NAME: VP436_NAME})
+            elif model == OTHER_3000:
+                self._data.pop(CONF_MACHINE, None)
+                self._data[CONF_MODEL] = OTHER_3000
+                self._found = {}
+                try:
+                    self._found = await async_probe_3000(self._data[CONF_HOST], self._data[CONF_PORT])
+                except KramerConnectionError:
+                    errors["base"] = "cannot_connect"
+                except KramerError:
+                    errors["base"] = "no_reply_3000"
+                if errors:
+                    return self._connection_form({**cur, **user_input}, errors, model, vp729)
+                found = self._found
+                self._data[CONF_MODEL_NAME] = str(found.get("model") or self._data.get(CONF_MODEL_NAME) or "Matrix switcher")
+                if found.get("inputs") and found.get("outputs"):
+                    self._data.update(
+                        {
+                            CONF_INPUTS: int(found["inputs"]),
+                            CONF_OUTPUTS: int(found["outputs"]),
+                            CONF_MODES: False,
+                            CONF_PRESET_SLOTS: int(found.get("presets") or 0),
+                        }
+                    )
+                else:
+                    return await self.async_step_other_3000()
+            elif is_protocol_3000({CONF_MODEL: model}):
+                self._data.pop(CONF_MACHINE, None)
+                m = MODELS[model]
+                self._data.update(
+                    {
+                        CONF_MODEL: m.key,
+                        CONF_MODEL_NAME: m.name,
+                        CONF_INPUTS: m.inputs,
+                        CONF_OUTPUTS: m.outputs,
+                        CONF_MODES: m.supports_modes,
+                    }
+                )
             else:
                 self._data[CONF_MACHINE] = int(user_input[CONF_MACHINE])
                 if model == OTHER:
@@ -343,7 +393,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
             )
             fields[vol.Required(CONF_FORCE_LOCK, default=bool(cur.get(CONF_FORCE_LOCK, False)))] = BooleanSelector()
-        elif not vp729 and model != VP436_KEY:
+        elif not vp729 and model != VP436_KEY and not is_protocol_3000({CONF_MODEL: model}):
             fields[vol.Required(CONF_MACHINE, default=int(cur.get(CONF_MACHINE, DEFAULT_MACHINE)))] = _number(1, machine_max_for(model))
         note = (
             "Its Ethernet port is 5000 unless changed on the unit's network module, and \"Password Required\" "
@@ -353,13 +403,17 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
             if sp11d
             else ""
             if model == VP436_KEY
-            else "The machine number is 1 unless units are daisy-chained."
+            else "Make sure it is in Protocol 3000 mode."
+            if model == OTHER_3000
+            else "The unit must be in Protocol 3000, which is its factory setting."
+            if is_protocol_3000({CONF_MODEL: model})
+            else "The machine number below should match that which is configured on your device."
         )
         return self.async_show_form(
             step_id="connection",
             data_schema=vol.Schema(fields),
             errors=errors,
-            description_placeholders={"model": label, "note": note, **(extra or {})},
+            description_placeholders={"model": label, "note": note, "intro": "Device IP address." if model == OTHER_3000 else f"Address of your {label}.", **(extra or {})},
         )
 
 
@@ -414,6 +468,36 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
             }
         )
         return self.async_show_form(step_id="other", data_schema=schema, errors=errors)
+
+    async def async_step_other_3000(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Manual form for a Protocol 3000 matrix that did not report its size."""
+        errors: dict[str, str] = {}
+        cur = self._current()
+        if user_input is not None:
+            self._data.update(
+                {
+                    CONF_MODEL: OTHER_3000,
+                    CONF_MODEL_NAME: user_input[CONF_MODEL_NAME].strip() or "Matrix switcher",
+                    CONF_INPUTS: int(user_input[CONF_INPUTS]),
+                    CONF_OUTPUTS: int(user_input[CONF_OUTPUTS]),
+                    CONF_MODES: False,
+                    CONF_PRESET_SLOTS: int(user_input[CONF_PRESET_SLOTS]),
+                }
+            )
+            if (result := await self._finish(errors)) is not None:
+                return result
+            self._carried = errors
+            return await self.async_step_connection()
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_MODEL_NAME, default=cur.get(CONF_MODEL_NAME, "")): TextSelector(),
+                vol.Required(CONF_INPUTS, default=int(cur.get(CONF_INPUTS, 4))): _number(1, MAX_PORTS),
+                vol.Required(CONF_OUTPUTS, default=int(cur.get(CONF_OUTPUTS, 4))): _number(1, MAX_PORTS),
+                vol.Required(CONF_PRESET_SLOTS, default=int(cur.get(CONF_PRESET_SLOTS, 0))): _number(0, MAX_PRESET_SLOTS),
+            }
+        )
+        return self.async_show_form(step_id="other_3000", data_schema=schema, errors=errors)
 
     @staticmethod
     @callback
@@ -476,9 +560,8 @@ class KramerOptionsFlow(OptionsFlow):
         except KramerError:
             self._contents[self._slot] = "It could not be read just now."
             return
-        self._contents[self._slot] = (
-            f"It currently holds: video {summarise_routes(stored.video)}; audio {summarise_routes(stored.audio)}."
-        )
+        audio = f"; audio {summarise_routes(stored.audio)}" if data.has_audio else ""
+        self._contents[self._slot] = f"It currently holds: video {summarise_routes(stored.video)}{audio}."
 
     # -- steps ----------------------------------------------------------
 
@@ -720,7 +803,7 @@ class KramerOptionsFlow(OptionsFlow):
         )
 
     async def async_step_describe(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Set the HASS description for the slot (kept in Home Assistant, not on the unit)."""
+        """Set the Home Assistant description for the slot (kept in Home Assistant, not on the unit)."""
         data = self._live_data()
         if data is None:
             return self.async_abort(reason="unit_unavailable")
@@ -744,7 +827,7 @@ class KramerOptionsFlow(OptionsFlow):
         )
 
     async def async_step_forget(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Remove the HASS description. The preset on the unit is not touched."""
+        """Remove the Home Assistant description. The preset on the unit is not touched."""
         data = self._live_data()
         if data is None:
             return self.async_abort(reason="unit_unavailable")

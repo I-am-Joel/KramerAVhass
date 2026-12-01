@@ -9,7 +9,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .entity import KramerConfigEntry, KramerEntity, Sp11dData, Vp436Data, Vp729Data, save_refresh
+from .entity import KramerConfigEntry, KramerEntity, Sp11dData, Vp436Data, Vp729Data, save_preset_reading, save_refresh
 from .sp11d_entity import build as sp11d_build
 from .vp436_entity import build as vp436_build
 from .vp729_defs import KIND_SWITCH
@@ -28,8 +28,11 @@ async def async_setup_entry(
         entities += sp11d_build(entry, KIND_SWITCH)
     elif isinstance(data, Vp436Data):
         entities += vp436_build(entry, KIND_SWITCH)
-    elif data.supports_lock and data.client.lock_supported is not False:
-        entities.append(KramerLockSwitch(entry))
+    else:
+        if data.supports_lock and data.client.lock_supported is not False:
+            entities.append(KramerLockSwitch(entry))
+        if data.preset_slots > 0:
+            entities.append(KramerReadPresetsSwitch(entry))
     async_add_entities(entities)
 
 
@@ -89,3 +92,33 @@ class KramerLockSwitch(KramerEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Unlock the panel."""
         await self._call(self._client.async_set_lock(False))
+
+
+class KramerReadPresetsSwitch(KramerEntity, SwitchEntity):
+    """On = read what each filled preset holds (at start-up, after a store, and every few minutes)."""
+
+    _attr_translation_key = "read_presets"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, entry: KramerConfigEntry) -> None:
+        """Initialise."""
+        super().__init__(entry, "read_presets")
+        self._entry = entry
+
+    @property
+    def available(self) -> bool:
+        """Return True: this is a Home Assistant setting, so it works even if the device is off."""
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        """Return whether the preset contents are being read."""
+        return self._data.read_presets
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Start reading the preset contents."""
+        save_preset_reading(self.hass, self._entry, enabled=True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop reading the preset contents."""
+        save_preset_reading(self.hass, self._entry, enabled=False)

@@ -1,4 +1,4 @@
-"""Buttons: the VP-729's remote keys, auto image, capture, volume keys and profile save/recall."""
+"""Buttons: the VP-729's remote keys, auto image, capture, volume keys and profile save/recall; the Protocol 3000 matrices' identify, restart and factory reset."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import KramerConfigEntry, Sp11dData, Vp436Data, Vp729Data
+from .p3000_entity import build_buttons, is_3000
 from .sp11d_entity import build as sp11d_build
 from .vp436_entity import build as vp436_build
 from .vp729_defs import KIND_BUTTON
@@ -22,3 +23,5 @@ async def async_setup_entry(
         async_add_entities(sp11d_build(entry, "button"))
     elif isinstance(entry.runtime_data, Vp436Data):
         async_add_entities(vp436_build(entry, "button"))
+    elif is_3000(entry.runtime_data):
+        async_add_entities(build_buttons(entry))

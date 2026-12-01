@@ -30,19 +30,26 @@ from .const import (
     CONF_OUTPUTS,
     CONF_PORT,
     CONF_PRESET_DESCRIPTIONS,
+    CONF_PRESET_READ_MINUTES,
+    CONF_READ_PRESETS,
     CONF_REFRESH_SECONDS,
+    DEFAULT_3000_PORT,
     DEFAULT_MACHINE,
     DEFAULT_PORT,
+    DEFAULT_PRESET_READ_MINUTES,
     DEFAULT_REFRESH,
     DEFAULT_VP729_PORT,
     DOMAIN,
+    MAX_PRESET_READ_MINUTES,
     MAX_REFRESH,
+    MIN_PRESET_READ_MINUTES,
     MIN_REFRESH,
 )
 from .entity import KramerConfigEntry, KramerData, Sp11dData, Vp436Data, Vp729Data
 from .models import (
     MODELS,
     PROTOCOL_2BYTE,
+    PROTOCOL_3000,
     dip8_address,
     is_sp11d,
     is_vp436,
@@ -59,6 +66,7 @@ from .models import (
 )
 from .presets import parse_descriptions
 from .protocol import KramerClient
+from .protocol3000 import Kramer3000Client
 from .services import async_register_services
 from .sp11d_protocol import Sp11dClient
 from .twobyte import KramerTwoByteClient, TwoByteSpec
@@ -78,6 +86,8 @@ PLATFORMS = [
     Platform.SWITCH,
 ]
 
+P3000_PLATFORMS = [*PLATFORMS, Platform.BUTTON]
+
 VP729_PLATFORMS = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
@@ -90,7 +100,7 @@ VP729_PLATFORMS = [
 SP11D_PLATFORMS = VP729_PLATFORMS
 VP436_PLATFORMS = VP729_PLATFORMS
 
-REFRESH_KEYS = (CONF_CUSTOM_REFRESH, CONF_REFRESH_SECONDS)
+REFRESH_KEYS = (CONF_CUSTOM_REFRESH, CONF_REFRESH_SECONDS, CONF_READ_PRESETS, CONF_PRESET_READ_MINUTES)
 
 
 def refresh_settings(options: Mapping[str, Any]) -> tuple[bool, int]:
@@ -100,6 +110,15 @@ def refresh_settings(options: Mapping[str, Any]) -> tuple[bool, int]:
     except (TypeError, ValueError):
         seconds = DEFAULT_REFRESH
     return bool(options.get(CONF_CUSTOM_REFRESH, False)), max(MIN_REFRESH, min(MAX_REFRESH, seconds))
+
+
+def preset_reading_settings(options: Mapping[str, Any]) -> tuple[bool, int]:
+    """Return (read preset contents on, minutes between reads) from saved options, kept within the allowed range."""
+    try:
+        minutes = int(options.get(CONF_PRESET_READ_MINUTES, DEFAULT_PRESET_READ_MINUTES))
+    except (TypeError, ValueError):
+        minutes = DEFAULT_PRESET_READ_MINUTES
+    return bool(options.get(CONF_READ_PRESETS, False)), max(MIN_PRESET_READ_MINUTES, min(MAX_PRESET_READ_MINUTES, minutes))
 
 
 def effective_refresh(custom: bool, seconds: int) -> int:
@@ -200,6 +219,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: KramerConfigEntry) -> bo
             audio_levels=levels,
             refresh_interval=effective_refresh(custom_refresh, refresh_seconds),
         )
+    elif protocol == PROTOCOL_3000:
+        client = Kramer3000Client(
+            data[CONF_HOST],
+            int(data.get(CONF_PORT, DEFAULT_3000_PORT)),
+            inputs,
+            outputs,
+            preset_slots=preset_slots,
+            refresh_interval=effective_refresh(custom_refresh, refresh_seconds),
+            supports_lock=resolve_supports_lock(data),
+        )
     else:
         client = KramerClient(
             data[CONF_HOST],
@@ -215,6 +244,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KramerConfigEntry) -> bo
             retry_error=resolve_retry_error(data),
             flash_busy=resolve_flash_busy(data),
         )
+    read_presets, preset_read_minutes = preset_reading_settings(entry.options)
+    client.set_preset_reading(read_presets, preset_read_minutes)
     output_names = effective_names(
         entry.options.get(CONF_OUTPUT_NAMES),
         default_output_names(outputs, " Video" if breakaway else ""),
@@ -253,6 +284,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KramerConfigEntry) -> bo
         applied_options=_without_refresh(entry.options),
         protocol=protocol,
         audio_levels=levels,
+        read_presets=read_presets,
+        preset_read_minutes=preset_read_minutes,
     )
 
     await client.async_start()
@@ -261,7 +294,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KramerConfigEntry) -> bo
     if not await client.async_wait_ready(10):
         _LOGGER.warning("Kramer unit at %s is not answering yet; will keep trying", data[CONF_HOST])
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, P3000_PLATFORMS if protocol == PROTOCOL_3000 else PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_reload))
     return True
 
@@ -361,7 +394,7 @@ async def _reload(hass: HomeAssistant, entry: KramerConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: KramerConfigEntry) -> bool:
     """Unload an entry."""
     other = is_vp729(entry.data) or is_sp11d(entry.data) or is_vp436(entry.data)
-    platforms = VP729_PLATFORMS if other else PLATFORMS
+    platforms = VP729_PLATFORMS if other else P3000_PLATFORMS if resolve_protocol(entry.data) == PROTOCOL_3000 else PLATFORMS
     unloaded = await hass.config_entries.async_unload_platforms(entry, platforms)
     if unloaded:
         await entry.runtime_data.client.async_stop()

@@ -16,6 +16,8 @@ from homeassistant.helpers.event import async_call_later
 
 from .const import (
     CONF_CUSTOM_REFRESH,
+    CONF_PRESET_READ_MINUTES,
+    CONF_READ_PRESETS,
     CONF_REFRESH_SECONDS,
     DEFAULT_REFRESH,
     DOMAIN,
@@ -59,6 +61,8 @@ class KramerData:
     applied_options: dict = field(default_factory=dict)
     protocol: str = PROTOCOL_2000
     audio_levels: tuple[int, ...] = ()
+    read_presets: bool = False
+    preset_read_minutes: int = 5
 
     @property
     def breakaway(self) -> bool:
@@ -242,6 +246,26 @@ def save_refresh(
         options={**entry.options, CONF_CUSTOM_REFRESH: data.custom_refresh, CONF_REFRESH_SECONDS: data.refresh_seconds},
     )
     data.client.set_refresh_interval(data.refresh_seconds if data.custom_refresh else DEFAULT_REFRESH)
+
+
+def save_preset_reading(
+    hass: HomeAssistant, entry: KramerConfigEntry, *, enabled: bool | None = None, minutes: int | None = None
+) -> None:
+    """Remember the preset-contents settings in the entry's options and apply them to the running device."""
+    data = entry.runtime_data
+    if enabled is not None:
+        data.read_presets = enabled
+    if minutes is not None:
+        data.preset_read_minutes = int(minutes)
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            CONF_READ_PRESETS: data.read_presets,
+            CONF_PRESET_READ_MINUTES: data.preset_read_minutes,
+        },
+    )
+    data.client.set_preset_reading(data.read_presets, data.preset_read_minutes)
 
 
 class DoublePressButton(KramerEntity, ButtonEntity):

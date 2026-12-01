@@ -1125,7 +1125,8 @@ async def test_status_entity_contents_and_contract(hass: HomeAssistant) -> None:
     assert len(a["video_routes"]) == 16 and len(a["audio_routes"]) == 16
     assert set(a["video_routes"]) == {1} and set(a["audio_routes"]) == {1}
     assert (
-        set(a["presets"]) == {"slots", "filled", "descriptions"}
+        set(a["presets"]) == {"slots", "filled", "descriptions", "contents", "contents_read"}
+        and a["presets"]["contents"] == {} and a["presets"]["contents_read"] is None
         and a["presets"]["slots"] == 60
     )
     assert set(a["last_error"]) == {"message", "time"}

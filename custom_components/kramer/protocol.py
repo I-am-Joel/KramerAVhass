@@ -75,6 +75,8 @@ _PACKET_SIZE = 4
 # How often to re-check which preset slots are filled (seconds).
 PRESET_SCAN_INTERVAL = 300.0
 
+READING_PRESETS_MESSAGE = "The device is currently reading presets. Please wait 10 seconds before trying again."
+
 
 class KramerError(Exception):
     """Base class for errors from this module."""
@@ -323,6 +325,14 @@ class KramerClient:
         self.last_error: str | None = None
         self.last_error_time: datetime | None = None
         self._last_preset_scan = 0.0
+        # What each filled preset holds, read only when the user switches this on (see set_preset_reading).
+        self.read_presets = False
+        self.reading_presets = False  # True while the contents are being read: changes are refused, not queued
+        self.preset_contents: dict[int, PresetContents] = {}
+        self.preset_contents_time: datetime | None = None
+        self._preset_read_minutes = 5.0
+        self._contents_stale = True
+        self._contents_checked = 0.0
 
     # ------------------------------------------------------------------
     # Public state helpers
@@ -451,11 +461,58 @@ class KramerClient:
     # Commands
     # ------------------------------------------------------------------
 
+    def _check_not_reading(self) -> None:
+        """Refuse a change while the presets are being read (it is not queued, so nothing happens by surprise)."""
+        if self.reading_presets:
+            raise KramerCommandError(READING_PRESETS_MESSAGE)
+
+    def set_preset_reading(self, enabled: bool, minutes: float) -> None:
+        """Switch reading of what each preset holds on or off, and set how often it is repeated."""
+        turned_on = enabled and not self.read_presets
+        self.read_presets = enabled
+        self._preset_read_minutes = float(minutes)
+        if turned_on:
+            self._contents_stale = True
+        if not enabled:
+            self.preset_contents = {}
+            self.preset_contents_time = None
+        self._refresh_event.set()
+        self._notify()
+
+    async def _read_preset_contents_if_due(self) -> None:
+        """Read what every filled preset holds: at start-up, after a store, and then every few minutes."""
+        if not self.read_presets or self._preset_slots <= 0 or not self.available:
+            return
+        now = asyncio.get_running_loop().time()
+        due = self._contents_stale or not self._contents_checked or now - self._contents_checked >= self._preset_read_minutes * 60
+        if not due:
+            return
+        filled = sorted(slot for slot, is_filled in self.preset_defined.items() if is_filled)
+        contents = {slot: held for slot, held in self.preset_contents.items() if slot in filled}
+        complete = True
+        self.reading_presets = True
+        self._notify()
+        try:
+            for slot in filled:
+                contents[slot] = await self.async_read_preset(slot)
+        except KramerError as err:
+            complete = False
+            _LOGGER.debug("Reading the preset contents stopped at preset %s: %s", slot, err)
+        finally:
+            self.reading_presets = False
+        self.preset_contents = contents
+        if complete:
+            self.preset_contents_time = datetime.now(UTC)
+            self._contents_checked = now
+            self._contents_stale = False
+        self._notify()
+
     async def async_set_route(self, output: int, input_number: int) -> None:
         """Route an input to one output (output 0 = all outputs).
 
         Input 0 disconnects the output.
         """
+        self._check_not_reading()
         if not 0 <= output <= self._outputs:
             raise KramerError(f"Output {output} is out of range")
         if not 0 <= input_number <= self._inputs:
@@ -481,6 +538,7 @@ class KramerClient:
         In Audio follows video mode the unit moves video as well, so callers
         should only use this in breakaway mode.
         """
+        self._check_not_reading()
         if not 0 <= output <= self._outputs:
             raise KramerError(f"Output {output} is out of range")
         if not 0 <= input_number <= self._inputs:
@@ -508,6 +566,7 @@ class KramerClient:
 
     async def async_set_mode(self, mode: int) -> None:
         """Set audio-follow-video (0) or breakaway (1) mode."""
+        self._check_not_reading()
         reply = await self._request(
             build_packet(INSTR_BREAKAWAY, 0, mode, self._machine),
             INSTR_BREAKAWAY,
@@ -529,6 +588,7 @@ class KramerClient:
 
     async def async_set_level(self, output: int, level: int) -> None:
         """Set one output's audio level (in dB, one of the model's allowed values)."""
+        self._check_not_reading()
         if not self._audio_levels:
             raise KramerError("This unit has no audio level setting")
         if not 1 <= output <= self._outputs:
@@ -547,6 +607,7 @@ class KramerClient:
 
     async def async_set_lock(self, locked: bool) -> None:
         """Lock or unlock the front panel."""
+        self._check_not_reading()
         value = 1 if locked else 0
         await self._request(
             build_packet(INSTR_LOCK_PANEL, value, 0, self._machine),
@@ -827,6 +888,8 @@ class KramerClient:
         slot = packet.input
         if self._preset_slots > 0 and 1 <= slot <= self._preset_slots:
             self.preset_defined = {**self.preset_defined, slot: packet.output == 0}
+            self._contents_stale = True
+            self._refresh_event.set()  # read what the presets hold again
             self._last_preset_scan = 0.0  # confirm with a fresh scan at the next refresh
             self._notify()
             self._refresh_event.set()
@@ -950,6 +1013,7 @@ class KramerClient:
         if not self._identity_done:
             await self._read_identity()
         await self._scan_presets_if_due()
+        await self._read_preset_contents_if_due()
 
     async def _identify(self, what: int, which: int) -> Packet:
         """Ask the identify instruction one question (see note 13 of the protocol document)."""
@@ -1056,6 +1120,7 @@ class KramerClient:
         Callers must have asked for confirmation first. Storing video saves
         video, audio and mode together; audio-only saves just the audio routes.
         """
+        self._check_not_reading()
         self._check_slot(slot)
         instruction = INSTR_STORE_AUDIO if audio_only else INSTR_STORE_VIDEO
         await self._request(
@@ -1065,10 +1130,13 @@ class KramerClient:
             what=f"storing preset {slot}",
         )
         self.preset_defined[slot] = True
+        self._contents_stale = True
+        self._refresh_event.set()  # read what the presets hold again
         self._notify()
 
     async def async_recall_preset(self, slot: int, audio_only: bool = False) -> None:
         """Recall a stored setup, then re-read everything the unit now holds."""
+        self._check_not_reading()
         if not await self.async_preset_defined(slot):
             raise KramerCommandError(f"Preset {slot} is empty")
         instruction = INSTR_RECALL_AUDIO if audio_only else INSTR_RECALL_VIDEO

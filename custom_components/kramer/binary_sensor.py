@@ -21,6 +21,7 @@ from .entity import (
     input_to_name,
     link_icon,
 )
+from .p3000_entity import KramerDisplaySensor, KramerSignalSensor, is_3000
 from .protocol import MODE_AFV
 
 
@@ -41,6 +42,9 @@ async def async_setup_entry(
             ]
         if data.client.busy_supported:
             entities.append(KramerFrontPanelBusySensor(entry))
+        if is_3000(data):
+            entities += [KramerSignalSensor(entry, number, name) for number, name in enumerate(data.input_names, start=1)]
+            entities += [KramerDisplaySensor(entry, number, name) for number, name in enumerate(data.output_names, start=1)]
     async_add_entities(entities)
 
 

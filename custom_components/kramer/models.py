@@ -10,12 +10,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .const import DEFAULT_PORT, DEFAULT_VP729_PORT
+from .const import DEFAULT_3000_PORT, DEFAULT_PORT, DEFAULT_VP729_PORT
 
 OTHER = "other"
 PROTOCOL_2000 = "Protocol 2000"
 PROTOCOL_ASCII = "ASCII"
 PROTOCOL_2BYTE = "2-byte protocol"
+PROTOCOL_3000 = "Protocol 3000"  # text commands (#VID 1>2), used over Ethernet by newer Kramer matrices
+OTHER_3000 = "other-3000"  # "Other model (Protocol 3000)": a Protocol 3000 matrix not in the library
 PROTOCOL_SP11D = "Video processor protocol"  # the SP-11D's; rename if another processor shares it
 VP436_KEY = "vp-436"  # the VP-436 / VP-437XL presentation switcher/scaler (ASCII over serial; not a matrix)
 VP436_NAME = "VP-436/437XL"
@@ -104,6 +106,29 @@ MODELS: dict[str, KramerModel] = {
             'announcements on a refresh cycle (60 seconds by default). "Custom refresh" in the device\'s '
             "Controls will shorten that interval at the cost of increased network traffic.\n"
             "- Presets can be overwritten but the unit refuses to delete them."
+        ),
+    ),
+    "vs-44hn": KramerModel(
+        "vs-44hn",
+        "VS-44HN",
+        4,
+        4,
+        False,
+        preset_slots=8,
+        default_port=DEFAULT_3000_PORT,
+        protocol=PROTOCOL_3000,
+        notes=(
+            "**Model-specific limits:**\n\n"
+            "- Ethernet port 5000 by default. Only one program can connect at a time, so close the Kramer "
+            "configuration app while using Home Assistant.\n"
+            "- Uses Protocol 3000, the factory setting. The device must not be switched to Protocol 2000 "
+            "(press OUT 1 and OUT 3 together on its front panel to select Protocol 3000). "
+            "The IR remote works only in Protocol 2000.\n"
+            "- Tested as working on a VS-44HN (firmware 04.00.00.0000).\n"
+            "- Audio always follows video. Separate audio routing is not available.\n"
+            "- The device announces front-panel use and signal and display changes straight away, "
+            "so entities update at once.\n"
+            "- Presets cannot be deleted, only overwritten. Factory reset clears them."
         ),
     ),
     "vs-808yc": KramerModel(
@@ -253,6 +278,11 @@ def is_sp11d(data: Mapping[str, Any]) -> bool:
     return data.get("model") == SP11D_KEY
 
 
+def is_protocol_3000(data: Mapping[str, Any]) -> bool:
+    """Return whether a config entry's data describes a device that talks Protocol 3000."""
+    return resolve_protocol(data) == PROTOCOL_3000
+
+
 def resolve_model_name(data: Mapping[str, Any]) -> str:
     """Return the model name to show for a config entry's data."""
     if is_sp11d(data):
@@ -289,7 +319,9 @@ def resolve_preset_slots(data: Mapping[str, Any]) -> int:
 
 
 def resolve_protocol(data: Mapping[str, Any]) -> str:
-    """Return the protocol a config entry's model talks (unknown models: Protocol 2000)."""
+    """Return the protocol a config entry's model talks (models not in the library: Protocol 2000, or 3000 for "Other model (Protocol 3000)")."""
+    if data.get("model") == OTHER_3000:
+        return PROTOCOL_3000
     key = resolve_model_key(data.get("model"))
     return MODELS[key].protocol if key else PROTOCOL_2000
 
@@ -328,6 +360,7 @@ def model_label(name: str, protocol: str) -> str:
 
 
 OTHER_LABEL = f"Other ({PROTOCOL_2000} switchers only)"
+OTHER_3000_LABEL = "Other model (Protocol 3000)"
 
 
 def model_choices() -> list[tuple[str, str]]:
@@ -339,6 +372,7 @@ def model_choices() -> list[tuple[str, str]]:
     entries.sort(key=lambda e: (e[0].casefold(), e[1] == PROTOCOL_2BYTE))
     choices = [(key, label) for _, _, key, label in entries]
     choices.append((OTHER, OTHER_LABEL))
+    choices.append((OTHER_3000, OTHER_3000_LABEL))
     return choices
 
 
@@ -369,5 +403,7 @@ def default_port_for(model: str | None) -> int:
     """Return the port a model normally listens on."""
     if model == VP729_KEY:
         return DEFAULT_VP729_PORT
+    if model == OTHER_3000:
+        return DEFAULT_3000_PORT
     key = resolve_model_key(model)
     return MODELS[key].default_port if key else DEFAULT_PORT

@@ -26,14 +26,24 @@
           "preset_slots": "Number of presets the unit can store (0 if none)"
         }
       },
+      "other_3000": {
+        "title": "Other model (Protocol 3000)",
+        "description": "The device did not report its size. Enter it here. If you don't know how many presets it supports you can leave it at 0 and change it later using \"Reconfigure\".",
+        "data": {
+          "model_name": "Model name",
+          "inputs": "Number of inputs",
+          "outputs": "Number of outputs",
+          "preset_slots": "Number of presets the device can store (0 if none)"
+        }
+      },
       "connection": {
         "title": "Connection",
-        "description": "Address of your {model}. {note}",
+        "description": "{intro} {note}",
         "data": {
           "name": "Name",
           "ip_address": "IP address",
           "port": "Port",
-          "machine": "Machine number (1 unless daisy-chained)",
+          "machine": "Machine number (default is 1)",
           "dip8": "DIP switch 8 position",
           "force_lock": "Panel lock (forced)"
         },
@@ -59,6 +69,8 @@
       "address_in_use": "\"{entry}\" is enabled and already uses {host}:{port}. Either use a different IP/port for this device, or disable \"{entry}\" first and then add this one.",
       "no_reply_sp11d": "Connected, but the device did not answer. Check the cable and that the model chosen and serial settings - including baud rate - match the device's configuration. Also check the DIP switches on the device are correctly set.",
       "name_required": "Please enter a name for this device.",
+      "no_reply_3000": "Connected, but the device did not answer in Protocol 3000. Check that the device is set to Protocol 3000, then try again.",
+      "no_reply_vs44hn": "The VS-44HN did not answer in Protocol 3000. On the unit's front panel, press OUT 1 and OUT 3 together to select Protocol 3000, then try again. (The IR remote only works in Protocol 2000.)",
       "no_reply_vp436": "Connected, but the device did not answer. Check the cable and that the model chosen and serial settings - including baud rate - match the device's configuration."
     },
     "abort": {
@@ -87,19 +99,19 @@
       },
       "presets": {
         "title": "Presets",
-        "description": "Every preset is listed. Filled or Empty is read from the unit just now. A description after the dash is a HASS description (not stored on device).",
+        "description": "Every preset is listed. Filled or Empty is read from the unit just now. A description after the dash is a Home Assistant description (not stored on device).",
         "data": {
           "preset": "Preset"
         }
       },
       "slot": {
         "title": "Preset",
-        "description": "Preset {preset} is **{state}** on the unit.\n\nHASS description (not stored on device): {description}",
+        "description": "Preset {preset} is **{state}** on the unit.\n\nHome Assistant description (not stored on device): {description}",
         "menu_options": {
           "store": "Store the present routing in this preset",
           "recall": "Recall this preset",
-          "describe": "Set or change the HASS description (not stored on device)",
-          "forget": "Forget in HASS – presets on the unit can be overwritten but cannot be deleted",
+          "describe": "Set or change the Home Assistant description (not stored on device)",
+          "forget": "Forget in Home Assistant – presets on the unit can be overwritten but cannot be deleted",
           "presets": "Choose a different preset"
         }
       },
@@ -123,14 +135,14 @@
         "title": "Describe a preset",
         "description": "This description is for preset {preset}. It is kept in Home Assistant only. It is not stored on the unit.",
         "data": {
-          "description": "HASS description (not stored on device)"
+          "description": "Home Assistant description (not stored on device)"
         }
       },
       "forget": {
-        "title": "Forget a HASS description",
-        "description": "Forget in HASS – presets on the unit can be overwritten but cannot be deleted.\n\nThis removes only the HASS description (\"{description}\") for preset {preset}. The preset on the unit is not changed and it will still be **{state}**.",
+        "title": "Forget a Home Assistant description",
+        "description": "Forget in Home Assistant – presets on the unit can be overwritten but cannot be deleted.\n\nThis removes only the Home Assistant description (\"{description}\") for preset {preset}. The preset on the unit is not changed and it will still be **{state}**.",
         "data": {
-          "confirm": "Yes, forget the HASS description"
+          "confirm": "Yes, forget the Home Assistant description"
         }
       },
       "names_av": {
@@ -181,6 +193,9 @@
       },
       "custom_refresh": {
         "name": "Custom refresh"
+      },
+      "read_presets": {
+        "name": "Read preset contents"
       }
     },
     "binary_sensor": {
@@ -220,6 +235,10 @@
     "number": {
       "refresh_interval": {
         "name": "Refresh interval"
+      },
+      "preset_read_minutes": {
+        "name": "Preset contents refresh time",
+        "unit_of_measurement": "min"
       }
     }
   },
@@ -269,7 +288,7 @@
       "fields": {
         "preset": {
           "name": "Preset",
-          "description": "Preset number, or its HASS description."
+          "description": "Preset number, or its Home Assistant description."
         },
         "audio_only": {
           "name": "Audio only",
@@ -287,7 +306,7 @@
       "fields": {
         "preset": {
           "name": "Preset",
-          "description": "Preset number, or its HASS description."
+          "description": "Preset number, or its Home Assistant description."
         },
         "audio_only": {
           "name": "Audio only",

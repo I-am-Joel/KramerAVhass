@@ -23,12 +23,18 @@ CONF_AUDIO_OUTPUT_NAMES = "audio_output_names"
 
 CONF_CUSTOM_REFRESH = "custom_refresh"
 CONF_REFRESH_SECONDS = "refresh_seconds"
+CONF_READ_PRESETS = "read_presets"  # read what each stored preset holds (off by default)
+CONF_PRESET_READ_MINUTES = "preset_read_minutes"
+DEFAULT_PRESET_READ_MINUTES = 5
+MIN_PRESET_READ_MINUTES = 1
+MAX_PRESET_READ_MINUTES = 240
 DEFAULT_REFRESH = 60
 MIN_REFRESH = 5
 MAX_REFRESH = 1800
 
 DEFAULT_PORT = 9001
 DEFAULT_VP729_PORT = 5000
+DEFAULT_3000_PORT = 5000  # Protocol 3000 over Ethernet (the VS-44HN and similar)
 DEFAULT_MACHINE = 1
 
 SOURCE_OFF = "Off"

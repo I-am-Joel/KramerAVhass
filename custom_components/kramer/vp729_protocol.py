@@ -118,6 +118,9 @@ def parse_value(text: str | None) -> int | str | None:
     return int(text) if _INT.match(text) else text
 
 
+MAX_BUFFER = 4096  # most bytes kept while waiting for a line end (a bridge that never sends one cannot grow it)
+
+
 def parse_lines(buffer: bytearray) -> list[str]:
     """Remove complete lines from the buffer and return them, tidied.
 
@@ -128,6 +131,8 @@ def parse_lines(buffer: bytearray) -> list[str]:
     while True:
         match = re.search(rb"[\r\n]", buffer)
         if match is None:
+            if len(buffer) > MAX_BUFFER:
+                del buffer[:-MAX_BUFFER]
             return lines
         raw = bytes(buffer[: match.start()])
         del buffer[: match.end()]

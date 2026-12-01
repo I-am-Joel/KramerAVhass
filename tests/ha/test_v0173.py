@@ -34,13 +34,13 @@ def test_manifest_loads_after_the_frontend_and_http() -> None:
     """The card is added through the frontend and the web server, so they load first."""
     manifest = json.loads((FOLDER / "manifest.json").read_text())
     assert manifest["after_dependencies"] == ["frontend", "http"]
-    assert manifest["version"] == "0.17.3"
+    assert manifest["version"] == "0.18.0"
 
 
 def test_the_card_file_is_the_one_that_comes_with_the_integration() -> None:
     """The bundled card is a single file that defines its card once, and carries its font licences."""
     text = (FOLDER / "www" / card.CARD_FILE).read_text()
-    assert 'CARD_VERSION = "0.1.5"' in text
+    assert 'CARD_VERSION = "0.1.6"' in text
     assert "if (!customElements.get(CARD_TYPE))" in text  # a second copy (from HACS) does no harm
     assert "https://" not in text  # nothing is fetched from outside
     assert (FOLDER / "www" / "FONT-LICENCES.md").exists()
@@ -55,7 +55,7 @@ async def test_the_card_is_served_once_and_added_to_the_pages(hass: HomeAssistan
         await card.async_register_card(hass)
         await card.async_register_card(hass)
     assert len(added) == 1
-    assert added[0].startswith(f"/{DOMAIN}/{card.CARD_FILE}?v=0.17.")
+    assert added[0].startswith(f"/{DOMAIN}/{card.CARD_FILE}?v=0.18.")
     response = await client.get(card.CARD_URL)
     assert response.status == 200
     assert (await response.read()) == card.CARD_PATH.read_bytes()

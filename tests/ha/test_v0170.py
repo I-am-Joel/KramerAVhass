@@ -411,6 +411,8 @@ async def test_mixed_only_while_outputs_differ(hass: HomeAssistant) -> None:
 def test_every_model_states_its_serial_settings() -> None:
     """Every model's notes give the serial settings, and none lists what the device cannot do."""
     for key, model in MODELS.items():
+        if model.protocol == "Protocol 3000":
+            continue  # Ethernet only: no serial settings
         assert "Serial settings" in model.notes, key
         assert "8 data bits, no parity, 1 stop bit" in model.notes, key
         assert "No presets" not in model.notes and "cannot be disconnected" not in model.notes, key

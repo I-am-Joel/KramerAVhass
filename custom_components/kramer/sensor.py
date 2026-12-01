@@ -290,9 +290,9 @@ class KramerStoredPresetsSensor(KramerEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the filled slots with their HASS descriptions (held in Home Assistant, not on the unit)."""
+        """Return the filled slots with their Home Assistant descriptions (held in Home Assistant, not on the unit)."""
         filled_presets = {
-            f"Preset {slot:02d}": self._data.preset_descriptions.get(slot, "(no HASS description)")
+            f"Preset {slot:02d}": self._data.preset_descriptions.get(slot, "(no Home Assistant description)")
             for slot, filled in sorted(self._client.preset_defined.items())
             if filled
         }
@@ -371,6 +371,20 @@ class KramerStatusSensor(KramerEntity, SensorEntity):
         has_audio = data.has_audio
         # Only the unit knows these, so they are cleared while it is off.
         filled = sorted(slot for slot, is_filled in client.preset_defined.items() if is_filled) if online else []
+        # What each filled preset holds, per output (0 = off), only while reading it is switched on.
+        reading = online and client.read_presets
+        contents = (
+            {
+                str(slot): {
+                    "video": [held.video.get(o) for o in outputs],
+                    "audio": [held.audio.get(o) for o in outputs] if has_audio else [],
+                }
+                for slot, held in sorted(client.preset_contents.items())
+            }
+            if reading
+            else {}
+        )
+        contents_read = client.preset_contents_time.isoformat() if reading and client.preset_contents_time else None
         video_routes = [client.routes.get(o) if online else None for o in outputs]
         audio_routes = [client.audio_routes.get(o) if online else None for o in outputs] if has_audio else []
         return {
@@ -398,6 +412,8 @@ class KramerStatusSensor(KramerEntity, SensorEntity):
                 "slots": data.preset_slots,
                 "filled": filled,
                 "descriptions": {str(slot): text for slot, text in sorted(data.preset_descriptions.items()) if text},
+                "contents": contents,
+                "contents_read": contents_read,
             },
             "firmware": client.identity.get("firmware"),
             "last_error": {

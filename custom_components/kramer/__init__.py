@@ -20,6 +20,8 @@ from .const import (
     CONF_AUDIO_OUTPUT_NAMES,
     CONF_CUSTOM_REFRESH,
     CONF_DIP8,
+    CONF_EDID_ALL_MINUTES,
+    CONF_EDID_BLANK_SECONDS,
     CONF_FORCE_LOCK,
     CONF_HOST,
     CONF_INPUT_NAMES,
@@ -34,6 +36,8 @@ from .const import (
     CONF_READ_PRESETS,
     CONF_REFRESH_SECONDS,
     DEFAULT_3000_PORT,
+    DEFAULT_EDID_ALL_MINUTES,
+    DEFAULT_EDID_BLANK_SECONDS,
     DEFAULT_MACHINE,
     DEFAULT_PORT,
     DEFAULT_PRESET_READ_MINUTES,
@@ -100,7 +104,14 @@ VP729_PLATFORMS = [
 SP11D_PLATFORMS = VP729_PLATFORMS
 VP436_PLATFORMS = VP729_PLATFORMS
 
-REFRESH_KEYS = (CONF_CUSTOM_REFRESH, CONF_REFRESH_SECONDS, CONF_READ_PRESETS, CONF_PRESET_READ_MINUTES)
+REFRESH_KEYS = (
+    CONF_CUSTOM_REFRESH,
+    CONF_REFRESH_SECONDS,
+    CONF_READ_PRESETS,
+    CONF_PRESET_READ_MINUTES,
+    CONF_EDID_BLANK_SECONDS,
+    CONF_EDID_ALL_MINUTES,
+)
 
 
 def refresh_settings(options: Mapping[str, Any]) -> tuple[bool, int]:
@@ -228,6 +239,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KramerConfigEntry) -> bo
             preset_slots=preset_slots,
             refresh_interval=effective_refresh(custom_refresh, refresh_seconds),
             supports_lock=resolve_supports_lock(data),
+            edid_blank_seconds=float(entry.options.get(CONF_EDID_BLANK_SECONDS, DEFAULT_EDID_BLANK_SECONDS)),
+            edid_all_minutes=float(entry.options.get(CONF_EDID_ALL_MINUTES, DEFAULT_EDID_ALL_MINUTES)),
         )
     else:
         client = KramerClient(

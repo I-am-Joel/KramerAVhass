@@ -153,3 +153,150 @@ def parse_edid_reply(lines: list[str]) -> bytes:
             continue
         values.extend(int(token, 16) for token in _HEX_TOKEN.findall(text))
     return bytes(values)
+
+
+# ----------------------------------------------------------------------
+# Supported modes (from the CTA-861 extension block and the detailed timings)
+# ----------------------------------------------------------------------
+
+# Video identification codes: VIC -> (width, height, interlaced, hertz). Only the commonly used ones are listed;
+# the rest are shown as "VIC n".
+_VICS: dict[int, tuple[int, int, bool, int]] = {
+    1: (640, 480, False, 60),
+    2: (720, 480, False, 60),
+    3: (720, 480, False, 60),
+    4: (1280, 720, False, 60),
+    5: (1920, 1080, True, 60),
+    6: (1440, 480, True, 60),
+    7: (1440, 480, True, 60),
+    14: (1440, 480, False, 60),
+    15: (1440, 480, False, 60),
+    16: (1920, 1080, False, 60),
+    17: (720, 576, False, 50),
+    18: (720, 576, False, 50),
+    19: (1280, 720, False, 50),
+    20: (1920, 1080, True, 50),
+    21: (1440, 576, True, 50),
+    22: (1440, 576, True, 50),
+    29: (1440, 576, False, 50),
+    30: (1440, 576, False, 50),
+    31: (1920, 1080, False, 50),
+    32: (1920, 1080, False, 24),
+    33: (1920, 1080, False, 25),
+    34: (1920, 1080, False, 30),
+    39: (1920, 1080, True, 50),
+    40: (1920, 1080, True, 100),
+    41: (1280, 720, False, 100),
+    46: (1920, 1080, True, 120),
+    47: (1280, 720, False, 120),
+    60: (1280, 720, False, 24),
+    61: (1280, 720, False, 25),
+    62: (1280, 720, False, 30),
+    63: (1920, 1080, False, 120),
+    64: (1920, 1080, False, 100),
+    93: (3840, 2160, False, 24),
+    94: (3840, 2160, False, 25),
+    95: (3840, 2160, False, 30),
+    96: (3840, 2160, False, 50),
+    97: (3840, 2160, False, 60),
+    98: (4096, 2160, False, 24),
+    99: (4096, 2160, False, 25),
+    100: (4096, 2160, False, 30),
+    101: (4096, 2160, False, 50),
+    102: (4096, 2160, False, 60),
+}
+_AUDIO_FORMATS = {
+    1: "LPCM",
+    2: "Dolby Digital",
+    3: "MPEG-1",
+    4: "MP3",
+    5: "MPEG-2",
+    6: "AAC",
+    7: "DTS",
+    8: "ATRAC",
+    9: "DSD",
+    10: "Dolby Digital Plus",
+    11: "DTS-HD",
+    12: "Dolby TrueHD",
+    13: "DST",
+    14: "WMA Pro",
+}
+
+
+def _data_blocks(data: bytes) -> list[tuple[int, bytes]]:
+    """Return the (tag, payload) of each data block in the first CTA-861 extension block."""
+    if len(data) < 2 * BLOCK_SIZE or data[BLOCK_SIZE] != 0x02:
+        return []
+    block = data[BLOCK_SIZE : 2 * BLOCK_SIZE]
+    end = min(block[2], BLOCK_SIZE - 1) if block[2] >= 4 else 4
+    blocks = []
+    position = 4
+    while position < end:
+        tag, length = block[position] >> 5, block[position] & 0x1F
+        blocks.append((tag, bytes(block[position + 1 : position + 1 + length])))
+        position += 1 + length
+    return blocks
+
+
+def supported_video(data: bytes) -> list[str]:
+    """List the video modes an EDID advertises, such as ``1920x1080p: 24, 50, 60 Hz`` (largest first)."""
+    if len(data) < BLOCK_SIZE or data[: len(HEADER)] != HEADER:
+        return []
+    modes: dict[tuple[int, int, bool], set[int]] = {}
+    unknown: set[int] = set()
+    for tag, payload in _data_blocks(data):
+        if tag != 2:
+            continue
+        for byte in payload:
+            vic = byte & 0x7F if (byte & 0x7F) <= 64 and byte & 0x80 else byte
+            if vic in _VICS:
+                width, height, interlaced, hertz = _VICS[vic]
+                modes.setdefault((width, height, interlaced), set()).add(hertz)
+            else:
+                unknown.add(vic)
+    detailed = [data[offset : offset + 18] for offset in (54, 72, 90, 108)]
+    if len(data) >= 2 * BLOCK_SIZE and data[BLOCK_SIZE] == 0x02 and data[BLOCK_SIZE + 2] >= 4:
+        start = BLOCK_SIZE + data[BLOCK_SIZE + 2]
+        detailed += [data[offset : offset + 18] for offset in range(start, 2 * BLOCK_SIZE - 18, 18)]
+    for block in detailed:
+        if len(block) < 18 or (block[0] == 0 and block[1] == 0):
+            continue
+        width = block[2] | ((block[4] & 0xF0) << 4)
+        height = block[5] | ((block[7] & 0xF0) << 4)
+        total = (width + (block[3] | ((block[4] & 0x0F) << 8))) * (height + (block[6] | ((block[7] & 0x0F) << 8)))
+        if width and height and total:
+            interlaced = bool(block[17] & 0x80)
+            hertz = round((block[0] | (block[1] << 8)) * 10_000 / total * (2 if interlaced else 1))
+            modes.setdefault((width, height, interlaced), set()).add(hertz)
+    lines = [
+        f"{width}x{height}{'i' if interlaced else 'p'}: {', '.join(str(h) for h in sorted(rates))} Hz"
+        for (width, height, interlaced), rates in sorted(modes.items(), key=lambda item: (-item[0][0] * item[0][1], item[0][2]))
+    ]
+    if unknown:
+        lines.append("Other modes (VIC " + ", ".join(str(v) for v in sorted(unknown)) + ")")
+    return lines
+
+
+def supported_audio(data: bytes) -> list[str]:
+    """List the audio formats an EDID advertises, such as ``LPCM 2ch`` or ``Dolby Digital 6ch``."""
+    formats: list[str] = []
+    for tag, payload in _data_blocks(data):
+        if tag != 1:
+            continue
+        for index in range(0, len(payload) - 2, 3):
+            code = (payload[index] >> 3) & 0x0F
+            channels = (payload[index] & 0x07) + 1
+            formats.append(f"{_AUDIO_FORMATS.get(code, f'Format {code}')} {channels}ch")
+    return formats
+
+
+def max_pcm_channels(data: bytes) -> int | None:
+    """Return the most channels of plain (LPCM) audio the EDID advertises, or None if it lists no audio."""
+    counts = [
+        (payload[index] & 0x07) + 1
+        for tag, payload in _data_blocks(data)
+        if tag == 1
+        for index in range(0, len(payload) - 2, 3)
+        if (payload[index] >> 3) & 0x0F == 1
+    ]
+    return max(counts) if counts else None

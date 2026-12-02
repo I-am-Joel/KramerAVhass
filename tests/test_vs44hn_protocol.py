@@ -435,3 +435,32 @@ async def test_refresh_is_held_back_during_a_load(sim: Vs44hnSim) -> None:
         assert order.index("#LDEDID 1,256") < order.index("#GEDID 1") < [i for i, line in enumerate(order) if line.startswith("#VID")][0]
     finally:
         await client.async_stop()
+
+
+def test_supported_modes_and_audio() -> None:
+    """Video modes and audio formats are read from the extension block."""
+    from custom_components.kramer.edid import max_pcm_channels, supported_audio, supported_video
+
+    edid = make_edid()
+    assert supported_video(edid) == ["1920x1080p: 24, 50, 60 Hz", "1280x720p: 50, 60 Hz"]
+    assert supported_audio(edid) == ["LPCM 2ch"]
+    assert max_pcm_channels(edid) == 2
+    assert supported_video(bytes(256)) == []
+
+
+async def test_blank_display_edid_is_asked_again_without_writing(sim: Vs44hnSim, monkeypatch) -> None:
+    """A display in standby gives no EDID; when it turns on the next read shows it, and only reads are sent."""
+    monkeypatch.setattr("custom_components.kramer.protocol3000.EDID_WATCH_TICK", 0.05)
+    sim.display_edid[3] = None
+    client = await make_client(sim, read_edids=True, edid_blank_seconds=0.2)
+    try:
+        await until(lambda: 3 in client.display_edids, 10)
+        assert client.display_edids[3] is None
+        sim.display_edid[3] = make_edid("TV3")
+        await until(lambda: client.display_edids.get(3) is not None, 10)
+        assert not any(
+            line.startswith(("#LDEDID", "#CPEDID", "#FACTORY", "#RESET")) or (line.startswith("#VID ") and ">" in line)
+            for line in sim.log
+        )
+    finally:
+        await client.async_stop()

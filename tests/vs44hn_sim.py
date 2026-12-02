@@ -34,8 +34,13 @@ def make_edid(name: str = "Test TV", width: int = 1920, height: int = 1080) -> b
     base[126] = 1
     base[127] = (-sum(base[:127])) % 256
     extension = bytearray(128)
+    video = bytes([0x90, 31, 4, 19, 32])  # 1080p60 (native), 1080p50, 720p60, 720p50, 1080p24
+    audio = bytes([0x09, 0x07, 0x07])  # LPCM, 2 channels
+    blocks = bytes([(2 << 5) | len(video)]) + video + bytes([(1 << 5) | len(audio)]) + audio
     extension[0] = 0x02
     extension[1] = 0x03
+    extension[2] = 4 + len(blocks)
+    extension[4 : 4 + len(blocks)] = blocks
     extension[127] = (-sum(extension[:127])) % 256
     return bytes(base + extension)
 

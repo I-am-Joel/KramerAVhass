@@ -170,7 +170,8 @@
           "edid_restore": "Restore an EDID backup",
           "edid_delete": "Delete a saved profile or backup",
           "edid_copy": "Copy a display's EDID to an input",
-          "edid_reset": "Reset an input to the default EDID"
+          "edid_reset": "Reset an input to the default EDID",
+          "edid_reading": "How often EDIDs are read"
         }
       },
       "edid_save": {
@@ -230,6 +231,14 @@
         "data": {
           "input": "Input",
           "confirm": "Yes, reset this input"
+        }
+      },
+      "edid_reading": {
+        "title": "How often EDIDs are read",
+        "description": "These are only reads: nothing is changed on the unit, so no source or display is disturbed. Each read holds other commands back for about a second.\n\nAn output whose display gave no EDID (a TV in standby, for example) is asked again at the first interval. Every EDID is read again at the second.",
+        "data": {
+          "edid_blank_seconds": "Ask again, for outputs with no EDID",
+          "edid_all_minutes": "Read every EDID again"
         }
       }
     },

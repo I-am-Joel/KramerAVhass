@@ -55,6 +55,9 @@ SLOW_TIMEOUT = 8.0  # a restart or factory reset can take a few seconds to answe
 EDID_READ_TIMEOUT = 5.0  # reading an EDID takes about a second
 EDID_STEP_TIMEOUT = 3.0  # most time to wait for each step of an EDID load
 EDID_LOAD_TRIES = 3
+DEFAULT_EDID_BLANK_SECONDS = 30  # how often an output whose display gave no EDID is asked again
+DEFAULT_EDID_ALL_MINUTES = 30  # how often every EDID is read again
+EDID_WATCH_TICK = 5.0  # how often the watcher looks at the clock
 
 _PAIR = re.compile(r"(\d+)\s*>\s*(\d+|\*)")
 _LINE = re.compile(r"^~(\d+)@(.*)$")
@@ -200,6 +203,8 @@ class Kramer3000Client(KramerClient):
         request_timeout: float = 1.5,
         supports_lock: bool = True,
         read_edids: bool = True,
+        edid_blank_seconds: float = DEFAULT_EDID_BLANK_SECONDS,
+        edid_all_minutes: float = DEFAULT_EDID_ALL_MINUTES,
     ) -> None:
         """Initialise the client (nothing connects until async_start)."""
         super().__init__(
@@ -231,6 +236,9 @@ class Kramer3000Client(KramerClient):
         self._capture: asyncio.Queue[str] | None = None  # every line goes here while an EDID exchange runs
         self._edid_reader: asyncio.Task | None = None
         self._read_edids = read_edids  # False leaves the EDIDs unread until asked (used by tests)
+        self._edid_blank_seconds = float(edid_blank_seconds)
+        self._edid_all_seconds = float(edid_all_minutes) * 60
+        self._edid_watcher: asyncio.Task | None = None
 
     # ------------------------------------------------------------------
     # Request / reply plumbing
@@ -734,8 +742,42 @@ class Kramer3000Client(KramerClient):
         self._notify()
         return shown
 
+    def set_edid_intervals(self, blank_seconds: float, all_minutes: float) -> None:
+        """Change how often blank display EDIDs and every EDID are read again."""
+        self._edid_blank_seconds = float(blank_seconds)
+        self._edid_all_seconds = float(all_minutes) * 60
+
+    async def async_read_all_edids(self) -> None:
+        """Read every EDID again now (in the background); nothing is changed on the unit."""
+        self._mark_edids_stale()
+        self._start_edid_reader()
+
+    async def _watch_edids(self) -> None:
+        """Ask again for display EDIDs that were blank (a display in standby) and, less often, for all of them.
+
+        Only reads: nothing here writes to the unit, so no source ever sees a change.
+        """
+        loop = asyncio.get_running_loop()
+        last_blank = last_all = loop.time()
+        while True:
+            await asyncio.sleep(EDID_WATCH_TICK)
+            if not self.available:
+                continue
+            now = loop.time()
+            if now - last_all >= self._edid_all_seconds:
+                last_all = last_blank = now
+                self._mark_edids_stale()
+            elif now - last_blank >= self._edid_blank_seconds:
+                last_blank = now
+                for output in range(1, self._outputs + 1):
+                    if self.display.get(output) and self.display_edids.get(output) is None:
+                        self._edid_stale_outputs.add(output)
+            self._start_edid_reader()
+
     def _start_edid_reader(self) -> None:
         """Read any EDIDs not read yet in the background, so a refresh is not held up by them."""
+        if self._read_edids and (self._edid_watcher is None or self._edid_watcher.done()):
+            self._edid_watcher = asyncio.create_task(self._watch_edids())
         if self._read_edids and (self._edid_stale_inputs or self._edid_stale_outputs) and (
             self._edid_reader is None or self._edid_reader.done()
         ):
@@ -743,11 +785,13 @@ class Kramer3000Client(KramerClient):
 
     async def async_stop(self) -> None:
         """Stop the background tasks and close the connection."""
-        reader, self._edid_reader = self._edid_reader, None
-        if reader is not None:
-            reader.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await reader
+        for attribute in ("_edid_reader", "_edid_watcher"):
+            task = getattr(self, attribute)
+            setattr(self, attribute, None)
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
         await super().async_stop()
 
     async def _read_edids_if_due(self) -> None:

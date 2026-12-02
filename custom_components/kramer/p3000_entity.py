@@ -74,6 +74,21 @@ class KramerDisplaySensor(KramerEntity, BinarySensorEntity):
         return self._client.display.get(self._number)
 
 
+class KramerReadEdidsButton(KramerEntity, ButtonEntity):
+    """Reads every input and display EDID from the unit again. Changes nothing on the unit."""
+
+    _attr_name = "Read EDIDs"
+    _attr_icon = "mdi:television-guide"
+
+    def __init__(self, entry: KramerConfigEntry) -> None:
+        """Initialise."""
+        super().__init__(entry, "read_edids")
+
+    async def async_press(self) -> None:
+        """Read the EDIDs again (in the background)."""
+        await self._call(self._client.async_read_all_edids())  # type: ignore[attr-defined]
+
+
 class KramerIdentifyButton(KramerEntity, ButtonEntity):
     """Lights every button and indicator on the front panel for a couple of seconds."""
 
@@ -138,4 +153,9 @@ class KramerFactoryResetButton(DoublePressButton):
 
 def build_buttons(entry: KramerConfigEntry) -> list[KramerEntity]:
     """Return the buttons of a Protocol 3000 matrix."""
-    return [KramerIdentifyButton(entry), KramerRestartButton(entry), KramerFactoryResetButton(entry)]
+    return [
+        KramerIdentifyButton(entry),
+        KramerReadEdidsButton(entry),
+        KramerRestartButton(entry),
+        KramerFactoryResetButton(entry),
+    ]

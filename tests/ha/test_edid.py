@@ -168,3 +168,37 @@ async def test_options_flow_edid_screens(hass: HomeAssistant) -> None:
     finally:
         await hass.config_entries.async_unload(entry.entry_id)
         await sim.stop()
+
+
+async def test_modes_attributes_button_save_labels_and_reading_options(hass: HomeAssistant) -> None:
+    """Modes show on the sensors, the Read EDIDs button reads again, the save screen says what is there now."""
+    sim = Vs44hnSim()
+    entry = await setup(hass, sim)
+    try:
+        await ready(hass, entry)
+        attrs = hass.states.get(eid(hass, entry, "sensor", "edid_1")).attributes
+        assert attrs["video_modes"] == ["1920x1080p: 24, 50, 60 Hz", "1280x720p: 50, 60 Hz"]
+        assert attrs["audio_formats"] == ["LPCM 2ch"]
+        assert attrs["max_pcm_audio_channels"] == 2
+        sim.log.clear()
+        await hass.services.async_call("button", "press", {"entity_id": eid(hass, entry, "button", "read_edids")}, blocking=True)
+        assert await wait_for(lambda: "#GEDID 1" in sim.log and "#GEDID-EXT 1" in sim.log, 15)
+
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edid"})
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edid_save"})
+        labels = {o["value"]: o["label"] for o in result["data_schema"].schema["source"].config["options"]}
+        assert labels["output:1"] == "Display on Output 001 (currently Display 1 1920x1080 @ 60 Hz)"
+        assert labels["input:1"].startswith("EDID on Input 001 (currently Input 1 ")
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edid"})
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edid_reading"})
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"edid_blank_seconds": 20, "edid_all_minutes": 15}
+        )
+        assert result["type"] == FlowResultType.CREATE_ENTRY
+        assert entry.options["edid_blank_seconds"] == 20
+        assert entry.runtime_data.client._edid_blank_seconds == 20
+    finally:
+        await hass.config_entries.async_unload(entry.entry_id)
+        await sim.stop()

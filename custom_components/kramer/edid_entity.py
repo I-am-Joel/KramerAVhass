@@ -9,7 +9,7 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.exceptions import ServiceValidationError
 
-from .edid import EdidInfo, decode
+from .edid import decode, max_pcm_channels, supported_audio, supported_video
 from .edid_actions import load_profile
 from .edid_store import CUSTOM, EdidStore
 from .entity import KramerConfigEntry, KramerEntity, base_output_name
@@ -22,13 +22,17 @@ def _client(entity: KramerEntity) -> Kramer3000Client:
     return client
 
 
-def _attributes(info: EdidInfo) -> dict[str, Any]:
+def _attributes(data: bytes) -> dict[str, Any]:
     """Describe an EDID without including its raw bytes."""
+    info = decode(data)
     return {
         "monitor_name": info.monitor_name,
         "manufacturer": info.manufacturer,
         "preferred_resolution": info.resolution,
         "preferred_refresh_hz": round(info.refresh, 2) if info.refresh else None,
+        "video_modes": supported_video(data),
+        "audio_formats": supported_audio(data),
+        "max_pcm_audio_channels": max_pcm_channels(data),
     }
 
 
@@ -67,7 +71,7 @@ class KramerInputEdidSensor(KramerEntity, SensorEntity):
         data = _client(self).edids.get(self._number)
         if not data:
             return {}
-        return {"profile": self._store.match(data) or CUSTOM, **_attributes(decode(data))}
+        return {"profile": self._store.match(data) or CUSTOM, **_attributes(data)}
 
 
 class KramerDisplayEdidSensor(KramerEntity, SensorEntity):
@@ -97,7 +101,7 @@ class KramerDisplayEdidSensor(KramerEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the decoded details."""
         data = _client(self).display_edids.get(self._number)
-        return _attributes(decode(data)) if data else {}
+        return _attributes(data) if data else {}
 
 
 class KramerEdidProfileSelect(KramerEntity, SelectEntity):

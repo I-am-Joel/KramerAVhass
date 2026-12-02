@@ -10,6 +10,9 @@ from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -18,6 +21,16 @@ from homeassistant.helpers.selector import (
 )
 
 from . import edid_actions
+from .const import (
+    CONF_EDID_ALL_MINUTES,
+    CONF_EDID_BLANK_SECONDS,
+    DEFAULT_EDID_ALL_MINUTES,
+    DEFAULT_EDID_BLANK_SECONDS,
+    MAX_EDID_ALL_MINUTES,
+    MAX_EDID_BLANK_SECONDS,
+    MIN_EDID_ALL_MINUTES,
+    MIN_EDID_BLANK_SECONDS,
+)
 from .edid import decode
 from .edid_store import EdidStore, EdidStoreError, async_get_store
 from .entity import KramerData
@@ -52,7 +65,7 @@ class EdidOptionsMixin:
             menu.append("edid_restore")
         if store.profiles or store.backups:
             menu.append("edid_delete")
-        menu += ["edid_copy", "edid_reset"]
+        menu += ["edid_copy", "edid_reset", "edid_reading"]
         return self.async_show_menu(  # type: ignore[attr-defined, no-any-return]
             step_id="edid",
             menu_options=menu,
@@ -127,8 +140,19 @@ class EdidOptionsMixin:
         data = self._edid_data()
         if data is None:
             return self.async_abort(reason="unit_unavailable")  # type: ignore[attr-defined, no-any-return]
-        sources = [(f"input:{n}", f"EDID on {name}") for n, name in self._inputs(data)]
-        sources += [(f"output:{n}", f"Display on {name}") for n, name in self._outputs(data)]
+        client = data.client
+        held = getattr(client, "edids", {})
+        shown = getattr(client, "display_edids", {})
+
+        def now(edid: bytes | None, missing: str) -> str:
+            return f" (currently {decode(edid).summary})" if edid else f" (currently {missing})"
+
+        sources = [
+            (f"input:{n}", f"EDID on {name}{now(held.get(int(n)), 'not read yet')}") for n, name in self._inputs(data)
+        ]
+        sources += [
+            (f"output:{n}", f"Display on {name}{now(shown.get(int(n)), 'no EDID')}") for n, name in self._outputs(data)
+        ]
         sources += [(SOURCE_TEXT, "Pasted hex text"), (SOURCE_FILE, "A file")]
         typed = user_input or {}
         fields = {
@@ -261,3 +285,45 @@ class EdidOptionsMixin:
             return await edid_actions.reset_to_default(self.hass, unit, int(values["input"]))  # type: ignore[attr-defined]
 
         return await self._edid_step("edid_reset", fields, user_input, run)
+
+    # -- how often EDIDs are read ---------------------------------------
+
+    async def async_step_edid_reading(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Set how often EDIDs are read again (reads only; nothing is changed on the unit)."""
+        data = self._edid_data()
+        if data is None:
+            return self.async_abort(reason="unit_unavailable")  # type: ignore[attr-defined, no-any-return]
+        options = self.config_entry.options  # type: ignore[attr-defined]
+        if user_input is not None:
+            blank, every = int(user_input[CONF_EDID_BLANK_SECONDS]), int(user_input[CONF_EDID_ALL_MINUTES])
+            data.client.set_edid_intervals(blank, every)  # type: ignore[attr-defined]
+            return self.async_create_entry(  # type: ignore[attr-defined, no-any-return]
+                data={**options, CONF_EDID_BLANK_SECONDS: blank, CONF_EDID_ALL_MINUTES: every}
+            )
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_EDID_BLANK_SECONDS, default=options.get(CONF_EDID_BLANK_SECONDS, DEFAULT_EDID_BLANK_SECONDS)
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=MIN_EDID_BLANK_SECONDS,
+                        max=MAX_EDID_BLANK_SECONDS,
+                        step=5,
+                        unit_of_measurement="s",
+                        mode=NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(
+                    CONF_EDID_ALL_MINUTES, default=options.get(CONF_EDID_ALL_MINUTES, DEFAULT_EDID_ALL_MINUTES)
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=MIN_EDID_ALL_MINUTES,
+                        max=MAX_EDID_ALL_MINUTES,
+                        step=5,
+                        unit_of_measurement="min",
+                        mode=NumberSelectorMode.BOX,
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="edid_reading", data_schema=schema)  # type: ignore[attr-defined, no-any-return]

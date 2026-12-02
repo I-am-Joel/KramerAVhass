@@ -1,6 +1,6 @@
 # Kramer AV for Home Assistant
 
-Control and monitor Kramer matrix and presentation scaler switchers from Home Assistant, with
+Control and monitor Kramer matrix switchers and presentation scalers from Home Assistant, with
 two-way control: changes made on the unit's front panel appear in Home
 Assistant and changes made in Home Assistant are reflected at
 the unit.
@@ -8,7 +8,7 @@ the unit.
 This integration is a fork of [krohrbaugh/kramer-homeassistant][original] by Kevin
 Rohrbaugh, and it would not exist without his work. See [Credits](#credits).
 
-Included alongside the integration is a newly-built, custom dashboard card for switchers and matrices.
+Included alongside the integration is a newly-built, customisable dashboard card for switchers and matrices.
 
 <img width="1800" alt="VS-812" src="https://github.com/user-attachments/assets/bf5bd08c-208e-443d-acc4-4c3a5d2bc133" />
 
@@ -36,11 +36,11 @@ All of these update in HASS and on the device front panel, where available. Defa
 
 ## How it connects
 
-The integration uses either of Kramer's [Protocol 2000][p2000] or their older 2-byte protocol for straight and matrix switchers and their ASCII commands for presentation scalers, all over a single TCP
+The integration uses either of Kramer's [Protocol 2000][p2000], [Protocol 3000][p3000] or their older 2-byte protocol for straight and matrix switchers and their ASCII commands for presentation scalers, all over a single TCP
 connection. It was built to work via either serial (RS-232) or ethernet.
 
 ```
-Home Assistant ---- network ---- ethernet-serial bridge>RS-232/direct ethernet ---- Kramer
+Home Assistant --- network --- ethernet->serial bridge>RS-232/direct ethernet --- Kramer
 ```
 
 <img width="900" alt="kramer-integration-add-device-1" src="https://github.com/user-attachments/assets/eb85bd78-3dd1-4ae8-8ee6-be826250a06b" />
@@ -49,13 +49,10 @@ The integration:
 
 - keeps a connection open for each device and reconnects by itself if a bridge or the
   switcher loses power or the network drops;
-- asks the switcher for its full state when it connects, acts on messages the unit sends as it changes and re-reads full state, defaulted to once per minute;
+- asks the device for its full state when it connects, acts on messages the unit sends as it changes and re-reads full state, defaulted to once per minute;
 
-**Only one program should be connected to the bridge's TCP port at a time.**
-Some bridges pass serial data to every connected client but some may
-drop connections when two clients are attached. Do not leave a second tool
-(for example `nc` or another Home Assistant integration) connected to the same
-port as this Kramer AV integration.
+**Only one application should be connected to a bridge or device's TCP port at a time.**
+Some set-ups will pass serial data to every connected client. Connecting another application to a device at the same time as this integration is connected may lead to dropped connections, the integration losing sync and other errors.
 
 ## The Status sensor
 
@@ -86,13 +83,13 @@ Home Assistant 2025.1 or later.
 
 ## Before you install
 
-1. Confirm that either your Kramer matrix switcher supports Protocol 2000 or your presentation scaler uses ASCII. Kramer units normally use 9600 baud, 8 data bits, no
+1. Confirm that either your Kramer matrix switcher supports one of Protocol 2000, Protocol 3000, 2-byte commands or your presentation scaler uses ASCII. Kramer units normally use 9600 baud, 8 data bits, no
    parity, 1 stop bit.
 2. Set up your ethernet-to-serial bridge (if required) with matching serial settings, in raw TCP
    server mode, and give it a unique, fixed IP address. Note the TCP port it listens on. Otherwise configure the device directly.
 3. Check the cable and any null-modem setting if using serial. On the VS-162AV, for instance, a DIP switch on the rear defines whether a null-modem adapter is
    required or a straight-through cable will work. On other models this cannot be defined and you must either use a null-modem cable or a null-modem adaptor with a straight-through cable. If the unit stays silent, this is the first thing to check.
-4. Check and set the unit's **machine number**. A single unit is normally number 1. This is usually defined using dip switches. Daisy-chained units will each require a different number (see limitations, below).
+4. Check and set the unit's **machine number**. Factory default will be number 1. This is usually defined using dip switches. Daisy-chained units will each require a different number (see limitations, below).
 5. If HASS or a computer on your network cannot see your bridge or device, try keeping HASS/your computer and the bridge/device on a network path that does not block or
    isolate them from one another. This might be a software configuration on your router or something else. During testing I found TP-Link routers blocked Brainboxes bridges and my VP-729 via ethernet, even though they could be found with a direct network connection from another device. Using a network path that didn't rely on those routers resolved this. Unmanaged switches have proved reliable for me.
 6. This integration is designed to keep its connection with a connected device open at all times. If you need to change connection settings, disable the integration entry in HASS first, as this will ensure there's no conflict with the integration.
@@ -103,6 +100,7 @@ Home Assistant 2025.1 or later.
 
 1. Search for the integration in HACS and choose **Download**.
 2. Restart Home Assistant.
+3. Go to **Settings > Devices & services > Add integration**, search for and add Kramer.
 
 ### Manual
 
@@ -111,11 +109,13 @@ Copy the `custom_components/kramer` folder from this repository into the
 
 ## Setup
 
-1. Go to **Settings > Devices & services > Add integration** and choose your model (if listed).
-2. Fill in the setup wizard as required for your device type. The machine number defaults to 1 - make sure your unit is configured to match.
-3. For matrix switchers, if your model is not listed, you can choose **Other** and enter its model name, the number of inputs
+1. To add a device go to **Settings > Devices & services > Integrations > Kramer **
+2. Click **Add device** at the top of the page.
+3. Select from the list of existing device definitions or **Other**.
+4. For matrix switchers, if your model is not listed, choosing **Other** will enable you to define your device's configuration manually, including its model name, the number of inputs
    and outputs it supports, whether it also supports separate audio and video switching and the number of presets available (if any). You can choose any size of switcher or matrix, up to 127x127 (the maximum supported by Protocol 2000). There is no "other" option for presentation scalers. Although untested, available options on other presentation scalers should still be exposed using the tested model that's listed (VP-729), if they use the same protocol.
-4. Home Assistant tests the connection before saving. If it fails, you will be
+5. Follow the setup wizard as required for your device type. The machine number defaults to 1 - make sure your unit is configured to match.
+6. Home Assistant tests the connection before saving. If it fails, you will be
    told whether it could not connect at all or connected but got no answer from
    the switcher.
 

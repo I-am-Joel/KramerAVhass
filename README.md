@@ -121,18 +121,18 @@ Copy the `custom_components/kramer` folder from this repository into the
 
 ### Changing settings later
 
-- **Reconfigure** (three-dot menu on the integration): change available options relevant to your device, including name, address, port, machine number, model and number of supported presets. You cannot use reconfigure to switch between Protocol 2000 and ASCII controlled devices.
+- **Reconfigure** (three-dot menu by your device in the integration): change available options relevant to your device, including name, address, port, machine number, model and number of supported presets. You cannot use reconfigure to switch between different device types (eg a Matrix switcher for a Presentation scaler) or those that use different protocols.
   
 - **Configuration** (on the integration):
 
 <img width="894" alt="kramer-vs162-configuration-main" src="https://github.com/user-attachments/assets/e2e414ac-66c9-42bf-b7a6-eea2ea7cb4b8" />
 
-  Rename audio and video inputs and audio and video outputs, one name per line. Leave a line blank to keep the default. The names "Off" and "Mixed"
-  are reserved and all names must be unique.
+  Rename audio and video inputs and outputs, one name per line. Leave a line blank to keep the default. The names "Off" and "Mixed"
+  are reserved and each name must be unique.
 
   <img width="920" alt="kramer-vs162-configuration-input-output-renaming" src="https://github.com/user-attachments/assets/0a344d89-1f32-49e7-8192-646a084015c5" />
 
-  Set up, store and recall presets (for models that support this). Support varies between models. You can store and recall presets but cannot delete a preset's configuration. Instead you can clear its name to indicate a preset number is free to be overwritten and you can store a new configuration over the top of an existing preset. The integration identifies and displays preset slots that are occupied or empty.
+  Set up, store and recall presets (for models that support this). Support varies between models. You can store and recall presets but cannot delete a preset's configuration. Instead you can clear its name to indicate a preset number is free to be overwritten and you can store a new configuration over the top of an existing preset and rename it. The integration identifies and displays preset slots that are occupied or empty.
 
 <img width="904" alt="kramer-vs162-configuration-presets1" src="https://github.com/user-attachments/assets/8cc6f3b9-ff7f-4997-9b9a-61c45f45de52" />
 
@@ -211,27 +211,35 @@ Recalls a stored setup. A full recall also sets the mode that was stored with it
 
 ## Tested models and features
 
+Each of these has been physically tested and defined within the integration to expose the most features possible.
+
 | Model | Notes |
 | -- | -- |
-| VS-162AV / VS-162AVRCA | 16 x 16 matrix switching, audio-follow-video and breakaway, 60 presets, panel lock (see limitations). Tested on the RCA version. |
-| VS-812 | 8 x 1 input switching. |
-| VS-808YC | 8 x 8 matrix switching, AFV, breakaway, 16 presets, panel lock |
+| SIS-4x4 | |
+| VP437XL | Presentation scaler |
 | VP-729 | multi-format input switching, scaling, format conversion, aspect ratio control, image correction, Picture-In-Picture, panel lock |
-
+| VS-1202YC | 12 x 2 S-video matrix |
+| VS-162AV / VS-162AVRCA | 16 x 16 matrix switching, audio-follow-video and breakaway, 60 presets, panel lock (see limitations). Tested on the RCA version. |
+| VS-44HN | 4 x 4 HDMI matrix |
+| VS-5x4 | Protocol 2000 and 2-byte protocol |
+| VS-808XL | |
+| VS-808YC | 8 x 8 matrix switching, AFV, breakaway, 16 presets, panel lock |
+| VS-812 | 8 x 1 input switching. |
+ 
 ## Limitations (not all features apply to all models)
 
 - **One unit per entry.** Add the integration once per switcher. Daisy-chained
-  units on one connection are not tested or supported by this integration. It might work and machine number is available in the configuration if you want to try.
-- **Presets.** It is not possible to delete a preset, once added. This appears to be a limit in the design of the firmware I've tested. You *can* overwrite them.
+  units on one connection are not tested and so are not explicitly supported by this integration. It might work and the required "machine number" to enable this is available in the configuration, if you want to try.
+- **Presets.** It is not possible to delete a preset, once added. This appears to be a limit in the design of all the firmwares I've tested. You *can* overwrite them.
 - **Unannounced configuration changes** Some settings changed through a unit's on-screen menu - rather than via a dedicated panel button - are not announced by some models. An example I've discovered is that changing the front panel lock on the VS-162AV/RCA - via its menu driven control - is not announced, but changing the front panel lock on the VS-808YC - via its dedicated "panel lock" button - *is* announced. This integration refreshes all units' states every 60 seconds, regardless, so an unannounced change will still appear in Home Assistant. Changes made via the integration in Home Assistant are not affected by this limitation and the unit responds to such changes immediately. If this matters to you, the default refresh interval can be adjusted in each device's options, at the cost of extra network traffic.
 - The integration adds no features or functions that aren't already on the device. It follows a connected device's own limitations, as well as its own.
 
 ## Planned if possible
 
-- Supporting multiple daisy-chained units on a single connection (may not be worthwhile and/or possible).
-- More flexible ways to configure unknown models for use in the integration (hopefully soon).
+- Supporting multiple daisy-chained units on a single connection (may not be worthwhile and/or possible to test and prove).
+- More flexible ways to configure unknown models for use in the integration.
 - A model-definition wizard so users can contribute model profiles to the project through GitHub (for the future).
-- More models predefined, if I can access and test them.
+- More models predefined - I need physical access to a device to do this, so nothing is guaranteed.
 
 ## Troubleshooting
 
@@ -248,11 +256,11 @@ Assistant restarts. The log shows each connected unit's four-byte messages in he
 
 | Symptom | Likely cause |
 | -- | -- |
-| "Could not connect" during setup | Wrong IP or port, or the bridge (if used) is not in raw TCP server mode. |
-| "Connected, but the switcher did not answer" | Serial settings, cable or null-modem setting or adaptor, or wrong machine number. Check configuration options in the product manual and that dip switches on the unit match your required configuration. On some models the up/down and switch numbers aren't clear. EG VS-812 has switches on the underside with 1 to 4 running from right to left of the unit, as viewed from the front and with "on" being towards the back panel<img width="1200" alt="Kramer vs-812 underside" src="https://github.com/user-attachments/assets/1a19251d-acca-45bc-bcf6-f86c340d9d69" />Image shows underside of Kramer VS-812 with switch 1 in the "on" position. |
-| Entities unavailable | Bridge or switcher is off, or the network is down or disconnected. The integration should recover by itself after the underlying issue is resolved. |
-| Connection resets when two or more applications are communicating with the bridge | In testing with a Brainboxes ES-246, reliable operation was confirmed with one application (eg this integration) using the bridge's port - and became unreliable with two (eg this integration and ssh). Different bridges or firmwares versions may support this better. |
-| Serial link not working | It's worth testing the link between your HASS host and the unit, bypassing the integration, to narrow down the cause. Disable the Kramer entry for that unit, then run the command: `(printf '\x05\x80\x81\x81'; sleep 3) \| nc -w 5 IPADDRESS PORT \| od -An -tx1` from a terminal in Home Assistant (replace IPADDRESS and PORT). A working link prints one line of four numbers starting 45. No output means the bridge is reachable but the unit isn't answering: check the serial cable (a null-modem adapter is needed on some models), the bridge's serial settings (9600, 8 data bits, no parity, 1 stop bit, no flow control) and the machine number dip switches on the unit. If it outputs an error such as "Connection refused" or "Timed out", instead of numbers, Home Assistant can't reach the bridge at all. In which case, check the bridge is powered and on the network, its IP address and port are correctly configured, that it is set to Raw TCP, and that nothing else is connected to it. Don't forget to re-enable the integration entry, when you're done. |
+| "Could not connect" during setup | Wrong IP or port, route between your Home Assistant hardware and the device is blocked or the bridge (if used) is not in raw TCP server mode. |
+| "Connected, but the switcher did not answer" when using a bridge | Check serial settings, cable or null-modem setting or adaptor, or wrong machine number. Check configuration options in the product manual and that dip switches on the unit match your required configuration. On some models the up/down and switch numbers aren't clear. EG VS-812 has switches on the underside with 1 to 4 running from right to left of the unit, as viewed from the front and with "on" being towards the back panel<img width="1200" alt="Kramer vs-812 underside" src="https://github.com/user-attachments/assets/1a19251d-acca-45bc-bcf6-f86c340d9d69" />Image shows underside of Kramer VS-812 with switch 1 in the "on" position. |
+| Entities unavailable | After adding a device, if a bridge or switcher is powered off, or the network is down or disconnected, this is the default status. The integration is built to recover by itself after the connection or power is restored. |
+| Connection resets when two or more applications are communicating with the bridge | In testing with a Brainboxes ES-246, reliable operation was confirmed with one application (eg this integration) using the bridge's port - and became unreliable with two (eg this integration and ssh). |
+| Serial link not working | It's worth testing the link between your HASS host and the unit, bypassing the integration, to narrow down the cause. If enabled, first disable the Kramer entry for that unit, then run the command: `(printf '\x05\x80\x81\x81'; sleep 3) \| nc -w 5 IPADDRESS PORT \| od -An -tx1` from a terminal application in Home Assistant, replacing IPADDRESS and PORT as applicable. A working link prints one line of four numbers starting 45. No output means the bridge is reachable but the unit isn't answering: check the serial cable (a null-modem adapter is needed on most models), the bridge's serial settings match the device's requirements (9600, 8 data bits, no parity, 1 stop bit, no flow control applies to most) and the machine number dip switches on the unit. If it outputs an error such as "Connection refused" or "Timed out", instead of numbers, Home Assistant can't reach the bridge at all. In which case, check the bridge is powered and on the network, its IP address and port are correctly configured, that it is set to Raw TCP, and that nothing else is connected to it. Also try removing any routers in the physical route between your Home Assistant computer and the device (unmanaged network switches are fine). |
 
 ## Credits
 
@@ -263,13 +271,13 @@ checking workflows and the HACS packaging that this fork still uses. He
 kindly agreed to this fork being developed.
 
 This fork replaces the way the integration talks to the switcher with new
-connection layers written for this project, and adds the entities, setup and
-reconfiguration described above. The original relied on the `kessler-av` library;
+connection layers written for this project, and adds more communication protocols, an extensive selection of entities, and the advanced setup and
+reconfiguration options described above. The original relied on the `kessler-av` library;
 this version does not.
 
 The revised code was written with Claude.
 
-This integration was not written by, or with the endorsement or support of, Kramer AV but meets the need to extend the life of models that are no longer supported by the manufacturer and might otherwise go to landfill.
+This integration was not written by, or with the endorsement or support of, Kramer AV but meets the need to extend the life of devices that are no longer supported by the manufacturer and might otherwise go to landfill.
 
 ## Licence
 
@@ -278,18 +286,17 @@ MIT, as the original. The original copyright notice is kept in
 
 [original]: https://github.com/krohrbaugh/kramer-homeassistant
 [p2000]: https://kramerav.com/downloads/protocols/protocol_2000_rev0_51.pdf
-
+[p3000]: https://k.kramerav.com/downloads/protocols/protocol_3000_3.0_master_user.pdf
 
 # KramerAV Matrix Panel Card
 
 <img width="1800" alt="The card displaying a Kramer VS-812 8 way switcher" src="https://github.com/user-attachments/assets/2898fd2f-47b4-4507-918a-464c645ef93d" />
 
-A Home Assistant dashboard card that shows a Kramer matrix switcher as a virtual front panel and controls it the way the real unit works: choose an output, then choose an input.
+This is a Home Assistant dashboard card that shows a Kramer matrix switcher as a customisable, virtual front panel and controls it the way the real unit works: choose an output, then choose an input.
 
 It works with the [KramerAVhass integration](https://github.com/I-am-Joel/KramerAVhass) (version 0.14.2 or later). The card reads the integration's **Status** sensor and calls the integration's actions.
 
 <img width="1818" alt="The card displaying a Kramer VS-162AV matrix switcher" src="https://github.com/user-attachments/assets/985882ba-6103-433d-b8a5-7d986eb5d41e" />
-
 
 ## What it does
 
@@ -301,16 +308,9 @@ It works with the [KramerAVhass integration](https://github.com/I-am-Joel/Kramer
 - A straight (single-output) switch gets a simpler panel automatically: there is no OUTPUT section, no ALL button and no INPUT heading, and pressing an input routes it at once (`INPUT 05 > OUTPUT`). The lit input button shows the current route.
 - **Six optional custom buttons** run any Home Assistant action (a script, a scene or any action call). Each can be set to need **TAKE** first, if wanted. To switch a device, choose **Perform action** and pick the action (for example `light.toggle`) and its target. **Toggle** and **More info** act on an optional **Entity** set for that button.
 <img width="1010" alt="Define up to six of your own custom buttons" src="https://github.com/user-attachments/assets/d875dd4d-0fab-478b-b283-6bfb9c39120f" />
-- **LOCK** locks that one display (held in that browser, surviving a reload), so a wall panel can be protected from stray touches. It does not touch the unit's own front panel lock or other instances of the dashboard card. Hold the button for three seconds (you can change this in the editor) to lock or unlock. A normal tap only shows `HOLD FOR 3 SECONDS TO LOCK`, so an accidental touch cannot lock the panel. The window then shows `PANEL LOCKED` or `PANEL UNLOCKED`.
+- **LOCK** locks that one display (status is held in that browser and survives a reload), so a wall panel can be protected from accidental button presses. It does not touch the unit's own front panel lock or other instances of the dashboard card. Hold the button for three seconds (you can change this in the editor) to lock or unlock. A normal tap only shows `HOLD FOR 3 SECONDS TO LOCK`, so an accidental touch cannot un/lock the panel. The window then shows `PANEL LOCKED` or `PANEL UNLOCKED`.
 - Press and hold any button on a touch screen to see its long name in the status window.
-- **Powered off.** When the device is powered off or not reachable by the integration, the card display's lights go out, the seven segment displays go dark, the window shows `OFFLINE` and presses do nothing. The panel will automatically light up and its latest routing be displayed when power or the connection is restored.
-
-## Installation
-
-1. In HACS, open the menu (three dots), choose **Custom repositories**, add `https://github.com/I-am-Joel/kramerav-matrix-panel-card` with the type **Dashboard**, and choose **Add**.
-2. Find **KramerAV Matrix Panel Card** in HACS and choose **Download**.
-3. Reload your browser (a hard refresh). HACS adds the card as a dashboard resource itself.
-4. Edit a dashboard, choose **Add card**, and pick **Kramer Matrix Panel**.
+- **Powered off.** When the device is powered off or not reachable by the integration, the card display's lights go out, the seven segment displays go dark, the window shows `OFFLINE`. The panel will automatically light up and its latest routing be displayed when power and/or the connection is restored.
 
 ## Setting it up
 
@@ -320,8 +320,8 @@ In the card editor, choose the unit's **Status** sensor (for example `sensor.din
 | --- | --- |
 | Configuration | The unit; buttons per row (2, 4, 8, 16 or 32); display/hide: rack-mount ears, the status window, the seven segment displays (and their colour), the function buttons panel (STO, RCL, LOCK, ALL, OFF and TAKE), the LOCK button (and its hold time) and the custom buttons panel. Additional settings to define the hold time before a button's long name is shown and the model number text (with a switch that hides the text and the line above it, for a slightly shorter card). For a unit with a single output the seven segment options are not shown. |
 | Button styles | Customisable button colours for video, audio and audio follows video statuses, with colour-blind-safe defaults and a "Return to default" button. |
-| Custom buttons | Customisable panel heading, then six expandable rows. Each button has a label (up to four characters), a long name, an action, an optional entity (for Toggle and More info), and "Enforce PRESS "TAKE" before running". Every button's row has a Show switch (a hidden button is greyed out in the editor and the remaining buttons close up on the card to fill the gap it leaves), handles to change button order and delete. |
-| Button names | Short (four-character) and long names for video inputs, audio inputs, video outputs and audio outputs (the output lists are not shown for a single-output unit). Short labels can be blank. Each list has a paste box (one name per line) and the option to "Use the integration's names". |
+| Custom buttons | Customisable panel heading, then six expandable rows. Each button has a label (up to four characters), a long name, an action, an optional entity (for Toggle and More info), and "Enforce PRESS "TAKE" before running". Every button's row has a "Show" switch (a hidden button is greyed out in the editor and the remaining buttons close up on the card to fill the gap it leaves), handles to change button order and a delete option. |
+| Button names | Short (four-character) and long names for video and audio inputs and outputs (the output lists are hidden for a single-output unit). Short labels can be blank. Each list has a paste box (one name per line) and the option to "Use the integration's names". |
 
 <img width="2054" alt="Kramer matrix card editor view" src="https://github.com/user-attachments/assets/fb86f771-866f-45b7-b167-f05381fa8f0c" />
 
@@ -370,14 +370,14 @@ names:
 
 | Message | What it means |
 | --- | --- |
-| Selected sensor not found. Check if device or integration is offline and that the sensor name is correct. | The sensor is missing, or it is `unavailable` with no layout (the integration is not loaded, or it is older than 0.14.3 and the unit is off). |
-| Selected sensor is incorrect. A Kramer Status sensor must be selected. | The sensor exists but is not a Kramer Status sensor. |
+| Selected sensor not found. Check if the device or integration is offline and that the sensor name is correct. | The sensor is missing, or it is `unavailable` with no layout (the integration is not loaded, it is older than v0.14.3 or the unit is off). |
+| Selected sensor is incorrect. A Kramer Status sensor must be selected. | The sensor exists but it is not a Kramer Status sensor. |
 
 ## Limits
 
 - The offline panel needs integration 0.14.3 or later. With an older integration a powered-off unit shows the first message above.
-- One unit per card. Several units, daisy-chaining, other brands and the VP-729 scaler are not supported.
-- The card does not show the unit's own front panel lock state.
+- One unit per card. Several units, daisy-chaining, other brands and Presentation scalers are not supported by the card.
+- The card does not show the unit's own front panel lock state, it shows a specific dashboard panel's lock state.
 - For custom buttons that call an action (`perform-action`), the card reports success or failure. Other action types (navigate, URL, more info, toggle) are handed to Home Assistant, which does not report back, so they always show as done.
 
 ## Accessibility
@@ -388,6 +388,11 @@ names:
 - Each button announces its long name and state, for example "Output 3, Kitchen, selected". The status window is announced when its message changes.
 - Nothing depends on colour alone, and all colours can be changed.
 - With reduced motion requested, flashing becomes a steady light and scrolling stops. Nothing flashes more than three times a second.
+
+## Roadmap
+
+- Expand card compatibility for Presentation scalers
+- Add reversed "select input then output/s" command behaviour (currently it matches Kramer's "Select output then input").
 
 ## Licences
 

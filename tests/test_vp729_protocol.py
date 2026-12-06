@@ -64,7 +64,7 @@ def test_control_table_is_consistent():
             assert control.options
         if control.kind == "number":
             assert control.minimum is not None and control.maximum is not None
-    assert label(BY_FN[27], 5) == "Custom"
+    assert label(BY_FN[27], 5) == "Custom (480/576p output only)"
     assert label(BY_FN[27], 9) == "Unknown (9)"
 
 

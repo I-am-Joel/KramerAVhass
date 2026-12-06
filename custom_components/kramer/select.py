@@ -11,6 +11,7 @@ from .const import SOURCE_MIXED
 from .entity import (
     KramerConfigEntry,
     KramerEntity,
+    Sg6005Data,
     Sp11dData,
     Vp436Data,
     Vp729Data,
@@ -28,6 +29,7 @@ from .edid_entity import KramerEdidProfileSelect
 from .edid_store import async_get_store
 from .p3000_entity import is_3000
 from .protocol import MODE_AFV, MODE_BREAKAWAY
+from .sg6005_entity import build as sg6005_build
 from .sp11d_entity import build as sp11d_build
 from .vp436_entity import build as vp436_build
 from .vp729_defs import KIND_SELECT
@@ -49,6 +51,9 @@ async def async_setup_entry(
         return
     if isinstance(data, Sp11dData):
         async_add_entities(sp11d_build(entry, KIND_SELECT))
+        return
+    if isinstance(data, Sg6005Data):
+        async_add_entities(sg6005_build(entry, "select"))
         return
     if isinstance(data, Vp436Data):
         async_add_entities(vp436_build(entry, KIND_SELECT))

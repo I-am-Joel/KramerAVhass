@@ -148,7 +148,7 @@ async def test_sp11d_preset_recall_store_and_panel(hass: HomeAssistant) -> None:
     assert sim.presets[4][5] == 0  # the first press only warns
     assert str(warning.value) == (
         "This will overwrite whatever is stored in preset 5 with the device's current settings. "
-        "This cannot be undone. Are you sure? Press the button again within 30 seconds to confirm."
+        "This cannot be undone. Are you sure? Press the button again within 10 seconds to confirm."
     )
     assert hass.states.get(store_5).attributes["armed"] is True
     await hass.services.async_call("button", "press", {"entity_id": store_5}, blocking=True)
@@ -182,7 +182,7 @@ async def test_sp11d_output_standard_restart(hass: HomeAssistant) -> None:
 
 
 async def test_sp11d_reset_needs_two_presses(hass: HomeAssistant) -> None:
-    """The first press only shows the warning; a second press within 30 seconds resets everything."""
+    """The first press only shows the warning; a second press within 10 seconds resets everything."""
     sim = Sp11dSim()
     entry = await sp_setup(hass, sim)
     eid = sp_ent(hass, entry, "button", "reset_defaults")
@@ -196,7 +196,7 @@ async def test_sp11d_reset_needs_two_presses(hass: HomeAssistant) -> None:
     assert sim.presets[0][5] == 2  # nothing happened yet
     assert str(warning.value) == (
         "This action will reset every parameter on the device and clears all stored presets. "
-        "This cannot be undone. Are you sure? Press the button again within 30 seconds to confirm."
+        "This cannot be undone. Are you sure? Press the button again within 10 seconds to confirm."
     )
     await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
     await asyncio.sleep(0.6)
@@ -206,7 +206,7 @@ async def test_sp11d_reset_needs_two_presses(hass: HomeAssistant) -> None:
 
 
 async def test_sp11d_reset_second_press_too_late(hass: HomeAssistant) -> None:
-    """A second press after the 30 seconds is treated as a first press again."""
+    """A second press after the 10 seconds is treated as a first press again."""
     sim = Sp11dSim()
     entry = await sp_setup(hass, sim)
     eid = sp_ent(hass, entry, "button", "reset_defaults")
@@ -436,7 +436,8 @@ async def test_approved_sp11d_wording() -> None:
     )
     assert errors["type_change"] == (
         "You can only use Reconfigure to change a device for another of the same device type. To switch device type "
-        "(for example between a matrix switcher, a presentation switcher and a video processor), add a new device instead."
+        "(for example between a matrix switcher, a presentation switcher, a video processor and a signal generator), add a new "
+        "device instead."
     )
 
 

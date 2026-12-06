@@ -19,6 +19,7 @@ from .const import (
     CONF_AUDIO_INPUT_NAMES,
     CONF_AUDIO_OUTPUT_NAMES,
     CONF_CUSTOM_REFRESH,
+    CONF_ADDRESS_SWITCH,
     CONF_DIP8,
     CONF_EDID_ALL_MINUTES,
     CONF_EDID_BLANK_SECONDS,
@@ -49,12 +50,14 @@ from .const import (
     MIN_PRESET_READ_MINUTES,
     MIN_REFRESH,
 )
-from .entity import KramerConfigEntry, KramerData, Sp11dData, Vp436Data, Vp729Data
+from .entity import KramerConfigEntry, KramerData, Sg6005Data, Sp11dData, Vp436Data, Vp729Data
 from .models import (
     MODELS,
     PROTOCOL_2BYTE,
     PROTOCOL_3000,
+    DIP8_ON,
     dip8_address,
+    is_sg6005,
     is_sp11d,
     is_vp436,
     is_vp729,
@@ -71,6 +74,7 @@ from .models import (
 from .presets import parse_descriptions
 from .protocol import KramerClient
 from .protocol3000 import Kramer3000Client
+from .sg6005_protocol import Sg6005Client
 from .services import async_register_services
 from .sp11d_protocol import Sp11dClient
 from .twobyte import KramerTwoByteClient, TwoByteSpec
@@ -103,6 +107,7 @@ VP729_PLATFORMS = [
 
 SP11D_PLATFORMS = VP729_PLATFORMS
 VP436_PLATFORMS = VP729_PLATFORMS
+SG6005_PLATFORMS = VP729_PLATFORMS
 
 REFRESH_KEYS = (
     CONF_CUSTOM_REFRESH,
@@ -196,6 +201,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KramerConfigEntry) -> bo
         return await _setup_sp11d(hass, entry)
     if is_vp436(data):
         return await _setup_vp436(hass, entry)
+    if is_sg6005(data):
+        return await _setup_sg6005(hass, entry)
     try:
         inputs = int(data[CONF_INPUTS])
         outputs = int(data[CONF_OUTPUTS])
@@ -393,6 +400,33 @@ async def _setup_vp436(hass: HomeAssistant, entry: KramerConfigEntry) -> bool:
     return True
 
 
+async def _setup_sg6005(hass: HomeAssistant, entry: KramerConfigEntry) -> bool:
+    """Set up an SG-6005 black burst / colour bar / sync generator."""
+    data = entry.data
+    custom_refresh, refresh_seconds = refresh_settings(entry.options)
+    client = Sg6005Client(
+        data[CONF_HOST],
+        int(data.get(CONF_PORT, DEFAULT_PORT)),
+        1 if data.get(CONF_ADDRESS_SWITCH) == DIP8_ON else 0,
+        refresh_interval=effective_refresh(custom_refresh, refresh_seconds),
+    )
+    entry.runtime_data = Sg6005Data(
+        client=client,
+        model_name=resolve_model_name(data),
+        custom_refresh=custom_refresh,
+        refresh_seconds=refresh_seconds,
+        applied_options=_without_refresh(entry.options),
+    )
+    await client.async_start()
+    # Entities start unavailable and fill in when the device answers, so a device that is off never blocks start-up.
+    if not await client.async_wait_ready(10):
+        _LOGGER.warning("SG-6005 at %s is not answering yet; will keep trying", data[CONF_HOST])
+
+    await hass.config_entries.async_forward_entry_setups(entry, SG6005_PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_reload))
+    return True
+
+
 def _without_refresh(options: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in options.items() if k not in REFRESH_KEYS}
 
@@ -406,7 +440,7 @@ async def _reload(hass: HomeAssistant, entry: KramerConfigEntry) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: KramerConfigEntry) -> bool:
     """Unload an entry."""
-    other = is_vp729(entry.data) or is_sp11d(entry.data) or is_vp436(entry.data)
+    other = is_vp729(entry.data) or is_sp11d(entry.data) or is_vp436(entry.data) or is_sg6005(entry.data)
     platforms = VP729_PLATFORMS if other else P3000_PLATFORMS if resolve_protocol(entry.data) == PROTOCOL_3000 else PLATFORMS
     unloaded = await hass.config_entries.async_unload_platforms(entry, platforms)
     if unloaded:

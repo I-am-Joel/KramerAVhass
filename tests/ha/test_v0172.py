@@ -162,7 +162,7 @@ async def test_vp729_message_says_what_was_being_done() -> None:
     await client.async_start()
     try:
         assert await client.async_wait_ready(10)
-        fn = next(f for f, c in BY_FN.items() if c.name == "Brightness")
+        fn = next(f for f, c in BY_FN.items() if c.key == "brightness")
         sim.deaf = {f"Y 0 {fn} 30"}
         with pytest.raises(KramerCommandError) as err:
             await client.async_set(fn, 30)  # no answer, so the read-back decides: it still shows the old value
@@ -329,7 +329,7 @@ async def test_sp11d_unit_that_is_off_never_looks_available() -> None:
 async def test_vp729_unanswered_read_is_left_out() -> None:
     """One function the VP-729 never answers does not keep it unavailable."""
     sim = Vp729Sim()
-    fn = next(f for f, c in BY_FN.items() if c.name == "Brightness")
+    fn = next(f for f, c in BY_FN.items() if c.key == "brightness")
     sim.deaf = {f"Y 1 {fn}"}
     port = await sim.start()
     client = Vp729Client(
@@ -430,6 +430,7 @@ def test_services_have_no_device_filter_on_their_targets() -> None:
         "set_route",
         "store_preset",
         "recall_preset",
+        "set_audio_level",
         "set_routing_mode",
         "save_edid_profile",
         "load_edid_profile",
@@ -445,4 +446,4 @@ def test_services_have_no_device_filter_on_their_targets() -> None:
         selector.TargetSelector.CONFIG_SCHEMA(target)
     manifest = json.loads((folder / "manifest.json").read_text())
     assert manifest["categories"] == ["media_entertainment"]
-    assert manifest["version"].startswith(("0.17.", "0.18.", "0.19."))
+    assert manifest["version"].startswith(("0.17.", "0.18.", "0.19.", "0.20."))

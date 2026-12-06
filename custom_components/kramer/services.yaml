@@ -68,6 +68,25 @@ set_routing_mode:
             - breakaway
           translation_key: routing_mode
 
+set_audio_level:
+  target: {}
+  fields:
+    outputs:
+      required: true
+      example: '["Output 001", "2"]'
+      selector:
+        text:
+          multiple: true
+    level:
+      required: true
+      example: 2
+      selector:
+        number:
+          min: 0
+          max: 6
+          step: 2
+          unit_of_measurement: dB
+
 save_edid_profile:
   target: {}
   fields:

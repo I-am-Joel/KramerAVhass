@@ -13,6 +13,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .entity import (
     KramerConfigEntry,
     KramerEntity,
+    Sg6005Data,
     Sp11dData,
     Vp436Data,
     Vp729Data,
@@ -35,6 +36,8 @@ async def async_setup_entry(
         entities.append(Vp436SignalSensor(entry))
     elif isinstance(data, Sp11dData):
         entities.append(KramerFrontPanelBusySensor(entry))
+    elif isinstance(data, Sg6005Data):
+        pass  # only the connection sensor
     elif not isinstance(data, Vp729Data):
         if data.has_audio:
             entities += [

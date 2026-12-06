@@ -12,6 +12,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import callback
 
+from .const import TYPE_SCALING_SWITCHER
 from .entity import DoublePressButton, KramerConfigEntry, KramerEntity
 from .vp436_defs import (
     CONTROLS,
@@ -250,6 +251,7 @@ class Vp436StatusSensor(KramerEntity, SensorEntity):
                 settings["signal_detected"] = client.signal_detected
         return {
             "schema_version": STATUS_SCHEMA_VERSION,
+            "type": TYPE_SCALING_SWITCHER,
             "name": self._title,
             "model": self._data.model_name,
             "protocol": self._data.protocol,

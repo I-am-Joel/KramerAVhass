@@ -151,11 +151,15 @@ async def test_options_flow_edid_screens(hass: HomeAssistant) -> None:
         assert "edid_restore" not in result["menu_options"]
         result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edid_backup"})
         result = await hass.config_entries.options.async_configure(result["flow_id"], {"name": "Before"})
-        assert result["type"] == FlowResultType.ABORT
-        assert result["reason"] == "edid_done"
-        result = await hass.config_entries.options.async_init(entry.entry_id)
-        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edid"})
+        # The dialogue stays open: back on the EDID menu, with what happened shown and Back and Finish offered.
+        assert result["type"] == FlowResultType.MENU and result["step_id"] == "edid"
+        assert "Before" in result["description_placeholders"]["result"]
+        assert result["menu_options"][-2:] == ["init", "finish"]
         assert "edid_restore" in result["menu_options"]
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "init"})
+        assert result["step_id"] == "init"
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edid"})
+        assert result["description_placeholders"]["result"] == ""  # shown once only
         result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edid_delete"})
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"item": "backup:Before", "confirm": False}
@@ -164,7 +168,10 @@ async def test_options_flow_edid_screens(hass: HomeAssistant) -> None:
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"item": "backup:Before", "confirm": True}
         )
-        assert result["reason"] == "edid_done"
+        assert result["type"] == FlowResultType.MENU and result["step_id"] == "edid"
+        assert "Deleted" in result["description_placeholders"]["result"]
+        done = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "finish"})
+        assert done["type"] == FlowResultType.CREATE_ENTRY
     finally:
         await hass.config_entries.async_unload(entry.entry_id)
         await sim.stop()
@@ -196,7 +203,8 @@ async def test_modes_attributes_button_save_labels_and_reading_options(hass: Hom
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"edid_blank_seconds": 20, "edid_all_minutes": 15}
         )
-        assert result["type"] == FlowResultType.CREATE_ENTRY
+        assert result["type"] == FlowResultType.MENU and result["step_id"] == "edid"
+        assert "saved" in result["description_placeholders"]["result"]
         assert entry.options["edid_blank_seconds"] == 20
         assert entry.runtime_data.client._edid_blank_seconds == 20
     finally:

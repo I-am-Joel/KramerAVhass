@@ -280,7 +280,7 @@ async def test_vs812_has_no_preset_or_off_features(hass: HomeAssistant) -> None:
     assert {"connection", "last_reply", "last_error"} <= keys
     # options flow shows the device-name menu with only "names" (no presets)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.MENU and result["menu_options"] == ["names"]
+    assert result["type"] is FlowResultType.MENU and result["menu_options"] == ["names", "finish"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "names"}
     )
@@ -298,6 +298,7 @@ async def test_options_flow_presets(hass: HomeAssistant) -> None:
     assert flow["type"] is FlowResultType.MENU and set(flow["menu_options"]) == {
         "names",
         "presets",
+        "finish",
     }
     flow = await opts.async_configure(flow["flow_id"], {"next_step_id": "presets"})
     assert flow["step_id"] == "presets"
@@ -314,9 +315,8 @@ async def test_options_flow_presets(hass: HomeAssistant) -> None:
         and "Preset 12" in flow["description_placeholders"]["warning"]
     )
     result = await opts.async_configure(flow["flow_id"], {"scope": "all"})
-    assert (
-        result["type"] is FlowResultType.ABORT and result["reason"] == "preset_stored"
-    )
+    assert result["type"] is FlowResultType.MENU and result["step_id"] == "slot"
+    assert "Stored the present setup in preset 12" in result["description_placeholders"]["result"]
     assert 12 in sim.slots
 
     # Describe it.
@@ -329,7 +329,8 @@ async def test_options_flow_presets(hass: HomeAssistant) -> None:
     bad = await opts.async_configure(flow["flow_id"], {"description": "12"})
     assert bad["errors"] == {"description": "description_numeric"}
     done = await opts.async_configure(flow["flow_id"], {"description": "Film night"})
-    assert done["type"] is FlowResultType.CREATE_ENTRY
+    assert done["type"] is FlowResultType.MENU and done["step_id"] == "slot"  # still open, after the reload
+    assert "Description saved" in done["description_placeholders"]["result"]
     await hass.async_block_till_done()
     assert entry.options["preset_descriptions"] == {"12": "Film night"}
     assert entry.state.value == "loaded"
@@ -350,9 +351,7 @@ async def test_options_flow_presets(hass: HomeAssistant) -> None:
     done = await opts.async_configure(
         flow["flow_id"], {"scope": "all", "confirm": True}
     )
-    assert (
-        done["reason"] == "preset_stored" and sim.slots[12]["video"][3] == 11 != old[3]
-    )
+    assert done["step_id"] == "slot" and sim.slots[12]["video"][3] == 11 != old[3]
 
     # Recall needs the tick, then works by description.
     flow = await opts.async_init(entry.entry_id)
@@ -366,14 +365,15 @@ async def test_options_flow_presets(hass: HomeAssistant) -> None:
     done = await opts.async_configure(
         flow["flow_id"], {"scope": "all", "confirm": True}
     )
-    assert done["reason"] == "preset_recalled"
+    assert done["step_id"] == "slot" and "Recalled preset 12" in done["description_placeholders"]["result"]
 
     # Recalling a blank slot is not possible.
     flow = await opts.async_init(entry.entry_id)
     flow = await opts.async_configure(flow["flow_id"], {"next_step_id": "presets"})
     flow = await opts.async_configure(flow["flow_id"], {"preset": "30"})
     flow = await opts.async_configure(flow["flow_id"], {"next_step_id": "recall"})
-    assert flow["type"] is FlowResultType.ABORT and flow["reason"] == "slot_blank"
+    assert flow["type"] is FlowResultType.MENU and flow["step_id"] == "slot"
+    assert "empty" in flow["description_placeholders"]["result"]
 
     # Forget: needs the tick; unit untouched; description gone.
     flow = await opts.async_init(entry.entry_id)
@@ -383,7 +383,7 @@ async def test_options_flow_presets(hass: HomeAssistant) -> None:
     again = await opts.async_configure(flow["flow_id"], {"confirm": False})
     assert again["errors"] == {"confirm": "confirm_required"}
     done = await opts.async_configure(flow["flow_id"], {"confirm": True})
-    assert done["type"] is FlowResultType.CREATE_ENTRY
+    assert done["type"] is FlowResultType.MENU and done["step_id"] == "slot"
     await hass.async_block_till_done()
     assert entry.options["preset_descriptions"] == {}
     assert 12 in sim.slots
@@ -403,7 +403,10 @@ async def test_options_flow_presets(hass: HomeAssistant) -> None:
             "output_names": outputs,
         },
     )
-    assert done["type"] is FlowResultType.CREATE_ENTRY
+    assert done["type"] is FlowResultType.MENU and done["step_id"] == "init"
+    assert "Names saved" in done["description_placeholders"]["result"]
+    finish = await opts.async_configure(done["flow_id"], {"next_step_id": "finish"})
+    assert finish["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert (
         entry.options["input_names"][0] == "Sky"
@@ -973,7 +976,12 @@ async def test_vs808yc_model(hass: HomeAssistant) -> None:
         o["label"] for o in result["data_schema"].schema["model"].config["options"]
     ]
     assert "VS-808YC (Protocol 2000)" in labels
-    assert labels[:3] == ["SIS-4x4 (2-byte protocol)", "SP-11D (Video processor protocol)", "VP-436/437XL (ASCII)"]
+    assert labels[:4] == [
+        "SG-6005 (Black Burst Generator)",
+        "SIS-4x4 (2-byte protocol)",
+        "SP-11D (Video processor protocol)",
+        "VP-436/437XL (ASCII)",
+    ]
     assert labels[-1].startswith("Other")
     await hass.config_entries.async_unload(entry.entry_id)
     await sim.stop()
@@ -1114,6 +1122,7 @@ async def test_status_entity_contents_and_contract(hass: HomeAssistant) -> None:
         "audio": True,
         "off": True,
         "lock": True,
+        "volume": False,
         "presets": 60,
     }
     assert a["mode"] == "afv"
@@ -1269,8 +1278,8 @@ async def test_audio_output_names(hass: HomeAssistant) -> None:
     assert result["errors"]["audio_output_names"] == "duplicate_names"
     typed["audio_output_names"] = "Cinema\n\nSurround"
     result = await hass.config_entries.options.async_configure(result["flow_id"], typed)
-    assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert result["data"]["audio_output_names"][:3] == ["Cinema", "", "Surround"]
+    assert result["type"] == FlowResultType.MENU and result["step_id"] == "init"
+    assert entry.options["audio_output_names"][:3] == ["Cinema", "", "Surround"]
     await hass.async_block_till_done()
     await hass.config_entries.async_unload(entry.entry_id)
     await sim.stop()

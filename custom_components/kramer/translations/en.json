@@ -45,6 +45,7 @@
           "port": "Port",
           "machine": "Machine number (default is 1)",
           "dip8": "DIP switch 8 position",
+          "address_switch": "Device address",
           "force_lock": "Panel lock (forced)"
         },
         "data_description": {
@@ -64,13 +65,14 @@
       "cannot_connect": "Could not connect. Check the IP address and port.",
       "no_reply": "Connected, but the device did not answer. Check the cable and that the protocol, model chosen, machine number and serial settings - including baud rate - match the device.",
       "no_reply_vp729": "Connected, but nothing answered like a VP-729. Check that this is the VP-729's Ethernet port (5000 unless changed), that no password is required on that port, and that the model chosen is right.",
-      "type_change": "You can only use Reconfigure to change a device for another of the same device type. To switch device type (for example between a matrix switcher, a presentation switcher and a video processor), add a new device instead.",
+      "type_change": "You can only use Reconfigure to change a device for another of the same device type. To switch device type (for example between a matrix switcher, a presentation switcher, a video processor and a signal generator), add a new device instead.",
       "name_in_use": "A Kramer device called \"{name}\" already exists. This integration requires that each device has a unique name, so please choose a different one.",
       "address_in_use": "\"{entry}\" is enabled and already uses {host}:{port}. Either use a different IP/port for this device, or disable \"{entry}\" first and then add this one.",
       "no_reply_sp11d": "Connected, but the device did not answer. Check the cable and that the model chosen and serial settings - including baud rate - match the device's configuration. Also check the DIP switches on the device are correctly set.",
       "name_required": "Please enter a name for this device.",
       "no_reply_3000": "Connected, but the device did not answer in Protocol 3000. Check that the device is set to Protocol 3000, then try again.",
       "no_reply_vs44hn": "The VS-44HN did not answer in Protocol 3000. On the unit's front panel, press OUT 1 and OUT 3 together to select Protocol 3000, then try again. (The IR remote only works in Protocol 2000.)",
+      "no_reply_sg6005": "Connected, but the device did not answer. Check the cable and that the serial settings (9600 baud, 8 data bits, no parity, 1 stop bit) match, that a null-modem adapter is used, and that the address switch position chosen matches the device.",
       "no_reply_vp436": "Connected, but the device did not answer. Check the cable and that the model chosen and serial settings - including baud rate - match the device's configuration."
     },
     "abort": {
@@ -86,83 +88,95 @@
         "menu_options": {
           "names": "Input and output names",
           "presets": "Presets",
-          "edid": "EDID profiles"
+          "edid": "EDID profiles",
+          "finish": "Finish"
         },
-        "description": "**{name} configuration**\n\n{notes}"
+        "description": "**{name} configuration**\n\n{notes}{result}"
       },
       "names": {
-        "title": "Input and output names",
+        "title": "Configuration › Input and output names",
         "description": "One name per line, in order. Leave a line blank to use the default.",
         "data": {
           "input_names": "Input names",
-          "output_names": "Output names"
+          "output_names": "Output names",
+          "go_back": "Go back without saving"
         }
       },
       "presets": {
-        "title": "Presets",
+        "title": "Configuration › Presets",
         "description": "Every preset is listed. Filled or Empty is read from the unit just now. A description after the dash is a Home Assistant description (not stored on device).",
         "data": {
-          "preset": "Preset"
+          "preset": "Preset",
+          "go_back": "Go back without saving"
         }
       },
       "slot": {
-        "title": "Preset",
-        "description": "Preset {preset} is **{state}** on the unit.\n\nHome Assistant description (not stored on device): {description}",
+        "title": "Configuration › Presets › Preset {preset}",
+        "description": "Preset {preset} is **{state}** on the unit.\n\nHome Assistant description (not stored on device): {description}{result}",
         "menu_options": {
           "store": "Store the present routing in this preset",
           "recall": "Recall this preset",
           "describe": "Set or change the Home Assistant description (not stored on device)",
           "forget": "Forget in Home Assistant – presets on the unit can be overwritten but cannot be deleted",
-          "presets": "Choose a different preset"
+          "presets": "Back to the list of presets",
+          "finish": "Finish"
         }
       },
       "store": {
-        "title": "Store a preset",
+        "title": "Configuration › Presets › Preset {preset} › Store",
         "description": "{warning}\n\nThis stores the present video routing, audio routing and mode (Audio follows video or Breakaway) together. A preset on the unit can be overwritten but never deleted.",
         "data": {
           "scope": "What to store",
-          "confirm": "Yes, overwrite this preset"
+          "confirm": "Yes, overwrite this preset",
+          "go_back": "Go back without saving"
         }
       },
       "recall": {
-        "title": "Recall a preset",
+        "title": "Configuration › Presets › Preset {preset} › Recall",
         "description": "Recalling preset {preset} will change the routing now. {contents}\n\nA full recall also sets the mode (Audio follows video or Breakaway) that was stored with it.",
         "data": {
           "scope": "What to recall",
-          "confirm": "Yes, recall this preset"
+          "confirm": "Yes, recall this preset",
+          "go_back": "Go back without saving"
         }
       },
       "describe": {
-        "title": "Describe a preset",
+        "title": "Configuration › Presets › Preset {preset} › Description",
         "description": "This description is for preset {preset}. It is kept in Home Assistant only. It is not stored on the unit.",
         "data": {
-          "description": "Home Assistant description (not stored on device)"
+          "description": "Home Assistant description (not stored on device)",
+          "go_back": "Go back without saving"
         }
       },
       "forget": {
-        "title": "Forget a Home Assistant description",
+        "title": "Configuration › Presets › Preset {preset} › Forget",
         "description": "Forget in Home Assistant – presets on the unit can be overwritten but cannot be deleted.\n\nThis removes only the Home Assistant description (\"{description}\") for preset {preset}. The preset on the unit is not changed and it will still be **{state}**.",
         "data": {
-          "confirm": "Yes, forget the Home Assistant description"
+          "confirm": "Yes, forget the Home Assistant description",
+          "go_back": "Go back without saving"
         }
       },
       "names_av": {
-        "title": "Input and output names",
+        "title": "Configuration › Input and output names",
         "description": "One name per line, in order. Leave a line blank to use the default. Each input and output has a video name and an audio name.",
         "data": {
           "input_names": "Video input names",
           "audio_input_names": "Audio input names",
           "output_names": "Video output names",
-          "audio_output_names": "Audio output names"
+          "audio_output_names": "Audio output names",
+          "go_back": "Go back without saving"
         }
       },
       "init_notes": {
         "title": "Configuration",
-        "description": "**{name} configuration**\n\n{notes}"
+        "description": "**{name} configuration**\n\n{notes}{result}",
+        "menu_options": {
+          "finish": "Finish"
+        }
       },
       "edid": {
-        "title": "EDID profiles",
-        "description": "**Current EDIDs**\n\n{summary}",
+        "title": "Configuration › EDID profiles",
+        "description": "**Current EDIDs**\n\n{summary}{result}",
         "menu_options": {
           "edid_save": "Save an EDID under a name",
           "edid_load": "Load a saved EDID profile onto an input",
@@ -171,74 +185,84 @@
           "edid_delete": "Delete a saved profile or backup",
           "edid_copy": "Copy a display's EDID to an input",
           "edid_reset": "Reset an input to the default EDID",
-          "edid_reading": "How often EDIDs are read"
+          "edid_reading": "How often EDIDs are read",
+          "init": "Back",
+          "finish": "Finish"
         }
       },
       "edid_save": {
-        "title": "Save an EDID",
+        "title": "Configuration › EDID profiles › Save",
         "description": "Saves an EDID under a name in Home Assistant. Nothing is changed on the unit.\n\nOnly 256-byte EDIDs (a base block and one extension block) are accepted. Pasted text can be hex bytes in any layout. A file can be 256 raw bytes or hex text, and must be in a folder Home Assistant is allowed to read.\n\n{error}",
         "data": {
           "name": "Name (up to 40 characters)",
           "source": "Where the EDID comes from",
           "text": "Hex text (only for Pasted hex text)",
-          "file": "File path (only for A file)"
+          "file": "File path (only for A file)",
+          "go_back": "Go back without saving"
         }
       },
       "edid_load": {
-        "title": "Load an EDID profile",
+        "title": "Configuration › EDID profiles › Load",
         "description": "Puts a saved EDID on an input. The EDID the input has now is kept as \"Previous - input N\" so this can be undone. The unit's own checks and a read-back confirm the load, with up to three tries.\n\n{error}",
         "data": {
           "input": "Input",
           "profile": "EDID profile",
-          "confirm": "Yes, load this EDID"
+          "confirm": "Yes, load this EDID",
+          "go_back": "Go back without saving"
         }
       },
       "edid_backup": {
-        "title": "Back up input EDIDs",
+        "title": "Configuration › EDID profiles › Back up",
         "description": "Reads the EDID of every input from the unit now and saves them together under a name, so they can be put back after a reset.\n\n{error}",
         "data": {
-          "name": "Backup name (up to 40 characters)"
+          "name": "Backup name (up to 40 characters)",
+          "go_back": "Go back without saving"
         }
       },
       "edid_restore": {
-        "title": "Restore an EDID backup",
+        "title": "Configuration › EDID profiles › Restore",
         "description": "Puts every EDID in the backup back on its input. Inputs that already hold it are left alone. Each EDID replaced is kept as \"Previous - input N\".\n\n{error}",
         "data": {
           "backup": "Backup",
-          "confirm": "Yes, restore these EDIDs"
+          "confirm": "Yes, restore these EDIDs",
+          "go_back": "Go back without saving"
         }
       },
       "edid_delete": {
-        "title": "Delete a profile or backup",
+        "title": "Configuration › EDID profiles › Delete",
         "description": "Removes the name from Home Assistant only. The unit is not changed, and EDIDs already loaded stay as they are.\n\n{error}",
         "data": {
           "item": "Profile or backup",
-          "confirm": "Yes, delete it from Home Assistant"
+          "confirm": "Yes, delete it from Home Assistant",
+          "go_back": "Go back without saving"
         }
       },
       "edid_copy": {
-        "title": "Copy a display's EDID to an input",
+        "title": "Configuration › EDID profiles › Copy from a display",
         "description": "Copies the EDID of the display on the chosen output to the chosen input, so the source sends what that display can show. The EDID the input has now is kept as \"Previous - input N\".\n\n{error}",
         "data": {
           "output": "Output (the display)",
           "input": "Input",
-          "confirm": "Yes, copy it"
+          "confirm": "Yes, copy it",
+          "go_back": "Go back without saving"
         }
       },
       "edid_reset": {
-        "title": "Reset an input to the default EDID",
+        "title": "Configuration › EDID profiles › Reset an input",
         "description": "Puts the unit's default EDID on the input. This works only while at least one output has no display connected. If every output has a display, restore a backup instead.\n\n{error}",
         "data": {
           "input": "Input",
-          "confirm": "Yes, reset this input"
+          "confirm": "Yes, reset this input",
+          "go_back": "Go back without saving"
         }
       },
       "edid_reading": {
-        "title": "How often EDIDs are read",
+        "title": "Configuration › EDID profiles › Reading times",
         "description": "These are only reads: nothing is changed on the unit, so no source or display is disturbed. Each read holds other commands back for about a second.\n\nAn output whose display gave no EDID (a TV in standby, for example) is asked again at the first interval. Every EDID is read again at the second.",
         "data": {
           "edid_blank_seconds": "Ask again, for outputs with no EDID",
-          "edid_all_minutes": "Read every EDID again"
+          "edid_all_minutes": "Read every EDID again",
+          "go_back": "Go back without saving"
         }
       }
     },
@@ -255,12 +279,7 @@
       "edid_problem": "{error}"
     },
     "abort": {
-      "unit_unavailable": "The unit is not answering, so its presets cannot be shown. Try again when it is connected.",
-      "slot_blank": "Preset {preset} is empty, so there is nothing to recall.",
-      "preset_stored": "Stored the present setup in preset {preset}.",
-      "preset_recalled": "Recalled preset {preset}.",
-      "edid_done": "{message}",
-      "edid_none_saved": "Nothing has been saved yet."
+      "no_options": "A VP-729 has no names or presets to configure here. Use its Custom refresh switch and Refresh interval number to change how often it is read, and Reconfigure to change its address."
     }
   },
   "entity": {
@@ -500,6 +519,20 @@
         "input": {
           "name": "Input",
           "description": "Input number."
+        }
+      }
+    },
+    "set_audio_level": {
+      "name": "Set audio level",
+      "description": "Set the audio level of one or more outputs, on models that have an audio level setting. Only the levels the model allows are accepted.",
+      "fields": {
+        "outputs": {
+          "name": "Outputs",
+          "description": "Output numbers or names, or \"all\"."
+        },
+        "level": {
+          "name": "Level",
+          "description": "The level in dB (for example 0, 2, 4 or 6, depending on the model)."
         }
       }
     }

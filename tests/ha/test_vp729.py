@@ -45,6 +45,8 @@ async def test_entities_created_and_states(hass: HomeAssistant) -> None:
     sim = Vp729Sim()
     entry = await setup(hass, sim)
     assert hass.states.get(entity_id(hass, entry, "sensor", "status")).state == "online"
+    assert hass.states.get(entity_id(hass, entry, "sensor", "status")).attributes["type"] == "scaling_switcher"
+    assert hass.states.get(entity_id(hass, entry, "sensor", "configured_port")) is not None
     assert hass.states.get(entity_id(hass, entry, "binary_sensor", "connection")).state == "on"
     assert hass.states.get(entity_id(hass, entry, "select", "aspect_ratio")).state == "Follow output"
     assert hass.states.get(entity_id(hass, entry, "select", "output_resolution")).state == "1280x720@60Hz"
@@ -68,7 +70,7 @@ async def test_controls_write_and_dependants_unlock(hass: HomeAssistant) -> None
     sim = Vp729Sim()
     entry = await setup(hass, sim)
     await hass.services.async_call(
-        "select", "select_option", {"entity_id": entity_id(hass, entry, "select", "aspect_ratio"), "option": "Custom"}, blocking=True
+        "select", "select_option", {"entity_id": entity_id(hass, entry, "select", "aspect_ratio"), "option": "Custom (480/576p output only)"}, blocking=True
     )
     assert sim.state[27] == 5
     for _ in range(40):
@@ -228,7 +230,7 @@ async def test_names_ranges_and_reasons(hass: HomeAssistant) -> None:
     assert hass.states.get(entity_id(hass, entry, "button", "key_top")).attributes["friendly_name"].endswith("Up")
     assert reg.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_save_lock")
     delay = hass.states.get(entity_id(hass, entry, "number", "user_delay"))
-    assert delay.attributes["friendly_name"].endswith("Audio delay (user defined mode)")
+    assert delay.attributes["friendly_name"].endswith("Audio delay (user defined mode) (normal=0 ms)")
     assert delay.attributes["max"] == 340 and delay.attributes["step"] == 2
     assert delay.attributes["unit_of_measurement"] == "ms"
     assert hass.states.get(entity_id(hass, entry, "number", "pip_h_size")).attributes["max"] == 255
@@ -236,7 +238,7 @@ async def test_names_ranges_and_reasons(hass: HomeAssistant) -> None:
     assert h_zoom.state == "unavailable"
     status = hass.states.get(entity_id(hass, entry, "sensor", "status"))
     # Home Assistant hides an unavailable entity's own attributes, so the reasons are listed here.
-    assert status.attributes["unavailable_reasons"]["h_zoom"] == "Needs Aspect ratio set to Custom"
+    assert status.attributes["unavailable_reasons"]["h_zoom"] == "Needs Aspect ratio set to Custom (480/576p output only)"
     assert status.attributes["model"] == "VP-729" and status.attributes["protocol"] == "ASCII"
     # Standby: everything but power becomes unavailable.
     await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id(hass, entry, "switch", "power")}, blocking=True)

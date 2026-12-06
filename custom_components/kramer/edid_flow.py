@@ -35,6 +35,9 @@ from .edid import decode
 from .edid_store import EdidStore, EdidStoreError, async_get_store
 from .entity import KramerData
 
+UNAVAILABLE = "The unit is not answering just now, so that could not be done. Try again when it is connected."
+GO_BACK = "go_back"
+
 SOURCE_TEXT = "text"
 SOURCE_FILE = "file"
 
@@ -58,19 +61,15 @@ class EdidOptionsMixin:
         """Choose what to do with EDIDs."""
         data = self._edid_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("init", UNAVAILABLE)  # type: ignore[attr-defined, no-any-return]
         store = await async_get_store(self.hass)  # type: ignore[attr-defined]
         menu = ["edid_save", "edid_load", "edid_backup"]
         if store.backups:
             menu.append("edid_restore")
         if store.profiles or store.backups:
             menu.append("edid_delete")
-        menu += ["edid_copy", "edid_reset", "edid_reading"]
-        return self.async_show_menu(  # type: ignore[attr-defined, no-any-return]
-            step_id="edid",
-            menu_options=menu,
-            description_placeholders={"summary": self._edid_summary(data, store)},
-        )
+        menu += ["edid_copy", "edid_reset", "edid_reading", "init", "finish"]
+        return self._menu("edid", menu, {"summary": self._edid_summary(data, store)})  # type: ignore[attr-defined, no-any-return]
 
     @staticmethod
     def _edid_summary(data: KramerData, store: EdidStore) -> str:
@@ -97,7 +96,9 @@ class EdidOptionsMixin:
         """Show a form; when submitted (and confirmed) run the action and finish with its message."""
         data = self._edid_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("init", UNAVAILABLE)  # type: ignore[attr-defined, no-any-return]
+        if user_input is not None and user_input.get(GO_BACK):
+            return await self._return_to("edid")  # type: ignore[attr-defined, no-any-return]
         errors: dict[str, str] = {}
         placeholders = {"error": ""}
         if user_input is not None:
@@ -114,12 +115,11 @@ class EdidOptionsMixin:
                     errors["base"] = "command_failed"
                     placeholders["error"] = str(err)
                 else:
-                    return self.async_abort(  # type: ignore[attr-defined, no-any-return]
-                        reason="edid_done", description_placeholders={"message": message}
-                    )
+                    return await self._return_to("edid", message)  # type: ignore[attr-defined, no-any-return]
         schema_fields = dict(fields)
         if confirm:
             schema_fields[vol.Required("confirm", default=False)] = BooleanSelector()
+        schema_fields[vol.Optional(GO_BACK, default=False)] = BooleanSelector()
         return self.async_show_form(  # type: ignore[attr-defined, no-any-return]
             step_id=step_id,
             data_schema=vol.Schema(schema_fields),
@@ -139,7 +139,7 @@ class EdidOptionsMixin:
         """Save an EDID from an input, a display, pasted text or a file."""
         data = self._edid_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("init", UNAVAILABLE)  # type: ignore[attr-defined, no-any-return]
         client = data.client
         held = getattr(client, "edids", {})
         shown = getattr(client, "display_edids", {})
@@ -190,10 +190,10 @@ class EdidOptionsMixin:
         data = self._edid_data()
         store = await async_get_store(self.hass)  # type: ignore[attr-defined]
         if data is None:
-            return self.async_abort(reason="unit_unavailable")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("init", UNAVAILABLE)  # type: ignore[attr-defined, no-any-return]
         names = store.profile_names()
         if not names:
-            return self.async_abort(reason="edid_none_saved")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("edid", "Nothing has been saved yet.")  # type: ignore[attr-defined, no-any-return]
         fields = {
             vol.Required("input", default="1"): _select(self._inputs(data)),
             vol.Required("profile", default=names[0]): _select([(n, n) for n in names]),
@@ -221,7 +221,7 @@ class EdidOptionsMixin:
         store = await async_get_store(self.hass)  # type: ignore[attr-defined]
         names = store.backup_names()
         if not names:
-            return self.async_abort(reason="edid_none_saved")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("edid", "Nothing has been saved yet.")  # type: ignore[attr-defined, no-any-return]
         fields = {vol.Required("backup", default=names[0]): _select([(n, n) for n in names])}
 
         async def run(unit: KramerData, values: dict[str, Any]) -> str:
@@ -237,7 +237,7 @@ class EdidOptionsMixin:
         options = [(f"profile:{n}", f"Profile: {n}") for n in store.profile_names()]
         options += [(f"backup:{n}", f"Backup: {n}") for n in store.backup_names()]
         if not options:
-            return self.async_abort(reason="edid_none_saved")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("edid", "Nothing has been saved yet.")  # type: ignore[attr-defined, no-any-return]
         fields = {vol.Required("item", default=options[0][0]): _select(options)}
 
         async def run(unit: KramerData, values: dict[str, Any]) -> str:
@@ -258,7 +258,7 @@ class EdidOptionsMixin:
         """Copy a display's EDID to an input."""
         data = self._edid_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("init", UNAVAILABLE)  # type: ignore[attr-defined, no-any-return]
         fields = {
             vol.Required("output", default="1"): _select(self._outputs(data)),
             vol.Required("input", default="1"): _select(self._inputs(data)),
@@ -278,7 +278,7 @@ class EdidOptionsMixin:
         """Put the default EDID back on an input."""
         data = self._edid_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("init", UNAVAILABLE)  # type: ignore[attr-defined, no-any-return]
         fields = {vol.Required("input", default="1"): _select(self._inputs(data))}
 
         async def run(unit: KramerData, values: dict[str, Any]) -> str:
@@ -292,14 +292,15 @@ class EdidOptionsMixin:
         """Set how often EDIDs are read again (reads only; nothing is changed on the unit)."""
         data = self._edid_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")  # type: ignore[attr-defined, no-any-return]
+            return await self._return_to("init", UNAVAILABLE)  # type: ignore[attr-defined, no-any-return]
         options = self.config_entry.options  # type: ignore[attr-defined]
+        if user_input is not None and user_input.get(GO_BACK):
+            return await self._return_to("edid")  # type: ignore[attr-defined, no-any-return]
         if user_input is not None:
             blank, every = int(user_input[CONF_EDID_BLANK_SECONDS]), int(user_input[CONF_EDID_ALL_MINUTES])
             data.client.set_edid_intervals(blank, every)  # type: ignore[attr-defined]
-            return self.async_create_entry(  # type: ignore[attr-defined, no-any-return]
-                data={**options, CONF_EDID_BLANK_SECONDS: blank, CONF_EDID_ALL_MINUTES: every}
-            )
+            await self._save({**options, CONF_EDID_BLANK_SECONDS: blank, CONF_EDID_ALL_MINUTES: every})  # type: ignore[attr-defined]
+            return await self._return_to("edid", "Reading times saved.")  # type: ignore[attr-defined, no-any-return]
         schema = vol.Schema(
             {
                 vol.Required(
@@ -324,6 +325,7 @@ class EdidOptionsMixin:
                         mode=NumberSelectorMode.BOX,
                     )
                 ),
+                vol.Optional(GO_BACK, default=False): BooleanSelector(),
             }
         )
         return self.async_show_form(step_id="edid_reading", data_schema=schema)  # type: ignore[attr-defined, no-any-return]

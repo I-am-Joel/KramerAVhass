@@ -12,6 +12,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import callback
 
+from .const import TYPE_SCALING_SWITCHER
 from .entity import KramerConfigEntry, KramerEntity
 from .vp729_defs import (
     CONTROLS,
@@ -255,6 +256,7 @@ class Vp729StatusSensor(KramerEntity, SensorEntity):
                     reasons[control.key] = reason
         return {
             "schema_version": STATUS_SCHEMA_VERSION,
+            "type": TYPE_SCALING_SWITCHER,
             "name": self._title,
             "model": self._data.model_name,
             "protocol": self._data.protocol,

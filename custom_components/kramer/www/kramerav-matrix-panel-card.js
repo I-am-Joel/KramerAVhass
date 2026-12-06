@@ -7,7 +7,8 @@
  * Not written by, or endorsed by, Kramer AV. MIT licence. Fonts: SIL Open Font Licence (see FONT-LICENCES.md).
  */
 
-const CARD_VERSION = "0.1.6";
+const CARD_VERSION = "0.1.7";
+const DEFAULT_UNIT = "#343a44";
 const MSG_NOT_FOUND = "Selected sensor not found. Check that you are using the correct Kramer status sensor.";
 const MSG_UNAVAILABLE = "Sensor unavailable. Check that the device and the Kramer integration are online.";
 const MSG_WRONG = "Selected sensor is incorrect. A Kramer Status sensor must be selected.";
@@ -125,7 +126,7 @@ const CSS = `
 }
 .wrap { container-type: inline-size; width: 100%; }
 .panel.ears { --side: 9cqw; }
-.ear { display: none; position: absolute; top: 0; bottom: 0; width: 4.4cqw; background: linear-gradient(90deg, #3d434e, #30353e); }
+.ear { display: none; position: absolute; top: 0; bottom: 0; width: 4.4cqw; background: linear-gradient(90deg, var(--ear-a, #3d434e), var(--ear-b, #30353e)); }
 .panel.ears .ear { display: block; }
 .panel.ears .screw { display: none; }
 .ear.l { left: 0; border-right: .2cqw solid var(--panel-edge); border-radius: .5cqw 0 0 .5cqw; }
@@ -202,12 +203,7 @@ const CSS = `
 .panel.offline .key, .panel.offline .num, .panel.offline .cap { opacity: .16; pointer-events: none; }
 .panel.offline .seg.on { opacity: .11; filter: none; }
 .panel.offline .lcd { background: #1c2411; color: #b6d23c; box-shadow: inset 0 0 0 .22cqw #0a0c07; }
-.offmsg {
-  position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); z-index: 2; pointer-events: none;
-  padding: 2.4cqw 9cqw; text-align: center; background: rgba(8, 10, 13, .92); color: #f1f3f5;
-  font: 600 2.5cqw/1.35 system-ui, sans-serif; letter-spacing: .02em;
-}
-.offmsg[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .key.flash { outline: .25cqw dashed rgba(255, 255, 255, .85); outline-offset: .3cqw; } }
 .err { padding: 12px 16px; font: 14px/1.4 system-ui, sans-serif; color: #b3261e; }
 `;
 
@@ -242,6 +238,8 @@ class KramerAvMatrixPanelCard extends HTMLElement {
     this._waitTimer = null; // cancels a waiting action after the set time
     this._held = false;
     this._locked = false;
+    this._outSet = new Set(); // the outputs picked for the input chosen first
+    this._levelIn = null; // the input chosen first (with no output selected)
   }
 
   /* ------------------------------------------------ Home Assistant hooks */
@@ -277,7 +275,9 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       ...config,
       buttons_per_row: perRow,
       rack_ears: config.rack_ears !== false,
+      unit_color: /^#[0-9a-f]{6}$/i.test(String(config.unit_color || "")) ? String(config.unit_color) : "",
       inputs_first: config.inputs_first === true,
+      show_volume: config.show_volume !== false,
       lock_button: config.lock_button !== false,
       show_function: config.show_function !== false,
       show_mode: config.show_mode !== false,
@@ -341,7 +341,7 @@ class KramerAvMatrixPanelCard extends HTMLElement {
 
   _remember(u) {
     const keep = {
-      model: u.model, firmware: u.firmware, inputs: u.inputs, outputs: u.outputs, modes: u.modes, audio: u.audio,
+      model: u.model, firmware: u.firmware, inputs: u.inputs, outputs: u.outputs, modes: u.modes, audio: u.audio, volume: u.volume,
       off: u.off, slots: u.slots, vin: u.vin, ain: u.ain, vout: u.vout, aout: u.aout,
     };
     const text = JSON.stringify(keep);
@@ -360,11 +360,11 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       keep = null;
     }
     const generic = {
-      model: "", firmware: "", inputs: 8, outputs: 8, modes: false, audio: false, off: false, slots: 0,
+      model: "", firmware: "", inputs: 8, outputs: 8, modes: false, audio: false, volume: false, off: false, slots: 0,
       vin: [], ain: [], vout: [], aout: [],
     };
     const k = keep && Number(keep.inputs) > 0 && Number(keep.outputs) > 0 ? { ...generic, ...keep } : generic;
-    return { ...k, ok: true, offline: true, filled: [], mode: null, vr: [], ar: [] };
+    return { ...k, ok: true, offline: true, filled: [], mode: null, vr: [], ar: [], levels: [], levelSteps: [] };
   }
 
   _unit() {
@@ -384,6 +384,7 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       outputs,
       modes: !!f.modes,
       audio: !!f.audio,
+      volume: !!f.volume,
       off: !!f.off,
       slots: Number(presets.slots || f.presets) || 0,
       filled: presets.filled || [],
@@ -394,6 +395,8 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       aout: a.audio_output_names || [],
       vr: a.video_routes || [],
       ar: a.audio_routes || [],
+      levelSteps: ((a.audio_levels || {}).available || []).map(Number),
+      levels: (a.audio_levels || {}).outputs || {},
     };
   }
 
@@ -460,7 +463,7 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       ? c.user_buttons.map((b, i) => (b && !b.hidden && (b.label || b.action) ? i : -1)).filter((i) => i >= 0)
       : [];
     const sig = JSON.stringify([
-      u.inputs, u.outputs, u.modes, u.audio, u.off, u.slots > 0, perRow, c.rack_ears, c.inputs_first, c.lock_button,
+      u.inputs, u.outputs, u.modes, u.audio, u.volume, c.show_volume, u.off, u.slots > 0, perRow, c.rack_ears, c.inputs_first, c.lock_button,
       c.show_window, c.show_segments, c.show_model_text, c.user_heading, users, c.show_function, c.show_mode,
       users.some((i) => c.user_buttons[i].enforce_take),
     ]);
@@ -489,7 +492,13 @@ class KramerAvMatrixPanelCard extends HTMLElement {
         modeItems.push(small("mode", m, name, `data-long="${name}" style="--glow:var(--${m === "afv" ? "together" : m})"`)));
     }
     const single = u.outputs === 1; // a straight switch: no outputs to choose, so no OUTPUT section
-    const needsTake = users.some((i) => c.user_buttons[i].enforce_take);
+    const volItems = [];
+    if (u.volume && c.show_volume) {
+      volItems.push(small("vol", "vdn", "VOL -", 'data-long="Output volume down" style="--glow:#fff"'));
+      volItems.push(small("vol", "vup", "VOL +", 'data-long="Output volume up" style="--glow:#fff"'));
+    }
+    // TAKE confirms an input chosen first, so a unit with several outputs always needs it.
+    const needsTake = !single || users.some((i) => c.user_buttons[i].enforce_take);
     const fnItems = [];
     if (c.show_function) {
       if (u.slots > 0) {
@@ -538,7 +547,8 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       '<i class="ear l"></i><i class="ear r"></i><i class="screw tl"></i><i class="screw tr"></i><i class="screw bl"></i><i class="screw br"></i>' +
       '<div class="left">' +
       (c.show_window ? '<div class="lcd" id="lcd" role="status" aria-live="polite"><div class="view"><span class="msg"></span></div></div>' : "") +
-      (modeItems.length ? group("MODE", modeItems) : "") +
+      (modeItems.length ? group("I/O MODE", modeItems) : "") +
+      (volItems.length ? group("OUTPUT VOLUME", volItems) : "") +
       (fnItems.length ? group("FUNCTION", fnItems) : "") +
       (userItems.length ? `<div><div class="hdr" id="userhdr">${esc(c.user_heading || " ")}</div><div class="fn">${userItems.join("")}</div></div>` : "") +
       "</div>" +
@@ -556,12 +566,11 @@ class KramerAvMatrixPanelCard extends HTMLElement {
             rowsOf(u.inputs, (i) => cell("in", i), null)) +
       "</div>" +
       (c.show_model_text ? '<div class="foot" id="foot"></div>' : "") +
-      '</section><div class="offmsg" role="alert" hidden></div></div>';
+      '</section></div>';
 
     const q = (sel) => Array.from(this._root.querySelectorAll(sel));
     this._els = {
       panel: this._root.querySelector(".panel"),
-      offmsg: this._root.querySelector(".offmsg"),
       lcd: this._root.getElementById ? this._root.getElementById("lcd") : null,
       msg: this._root.querySelector(".msg"),
       foot: this._root.getElementById("foot"),
@@ -573,6 +582,7 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       mode: Object.fromEntries(q('[data-act="mode"]').map((e) => [e.dataset.i, e])),
       fn: Object.fromEntries(q('[data-act="fn"]').map((e) => [e.dataset.i, e])),
       user: Object.fromEntries(q('[data-act="user"]').map((e) => [e.dataset.i, e])),
+      vol: Object.fromEntries(q('[data-act="vol"]').map((e) => [e.dataset.i, e])),
     };
     this._wire();
     this._msgText = "";
@@ -648,10 +658,17 @@ class KramerAvMatrixPanelCard extends HTMLElement {
     panel.style.setProperty("--led", c.segment_color);
     panel.classList.toggle("locked", this._locked);
     panel.classList.toggle("offline", !online);
-    if (e.offmsg) {
-      e.offmsg.hidden = online;
-      if (!online) e.offmsg.textContent = this._state() ? MSG_UNAVAILABLE : MSG_NOT_FOUND;
-    }
+    const unitVars = c.unit_color
+      ? {
+          "--panel-top": c.unit_color,
+          "--panel-bottom": `color-mix(in srgb, ${c.unit_color} 77%, #000)`,
+          "--panel-edge": `color-mix(in srgb, ${c.unit_color} 35%, #000)`,
+          "--ear-a": `color-mix(in srgb, ${c.unit_color} 94%, #fff)`,
+          "--ear-b": `color-mix(in srgb, ${c.unit_color} 92%, #000)`,
+        }
+      : {};
+    ["--panel-top", "--panel-bottom", "--panel-edge", "--ear-a", "--ear-b"].forEach((k) =>
+      unitVars[k] ? panel.style.setProperty(k, unitVars[k]) : panel.style.removeProperty(k));
     if (e.foot) e.foot.textContent = upper(c.model_text || u.model);
 
     const single = u.outputs === 1;
@@ -666,14 +683,17 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       }
     }
     const flashing = this._pendingOut && !single && !this._reduced();
+    const inFirst = online && !single && this._inputFirst(u); // an input was pressed first: outputs flash to be picked
     const rclHint = this._rclHint(u);
 
     e.out.forEach((btn, i) => {
       const nm = this._name(u, layer, "out", i);
       btn.querySelector(".lab").textContent = nm.short;
       btn.title = nm.long;
-      const lit = sel !== null && (sel === 0 || sel === i + 1);
+      const picked = inFirst && this._outSet.has(i + 1);
+      const lit = picked || (sel !== null && (sel === 0 || sel === i + 1));
       btn.classList.toggle("lit", lit);
+      btn.classList.toggle("flash", inFirst && !picked);
       btn.style.setProperty("--glow", glow);
       btn.setAttribute("aria-label", `Output ${i + 1}, ${nm.long}${lit ? ", selected" : ""}`);
       btn.setAttribute("aria-pressed", lit ? "true" : "false");
@@ -684,9 +704,10 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       btn.title = nm.long;
       const lit = !this._fn && src === i + 1;
       const hint = rclHint.has(i + 1); // a filled preset is reached with this button
-      btn.classList.toggle("lit", lit || hint);
+      const firstLit = !this._fn && sel === null && this._levelIn === i + 1; // chosen first, waiting for outputs
+      btn.classList.toggle("lit", lit || hint || firstLit);
       btn.classList.toggle("flash", (lit && this._pendingOut && !single && !this._fn) || hint);
-      btn.style.setProperty("--glow", this._fn ? "#fff" : glow);
+      btn.style.setProperty("--glow", this._fn || firstLit ? "#fff" : glow);
       const presetName = this._fn ? `Preset digit ${(i + 1) % 10}, ` : "";
       btn.setAttribute("aria-label", `${presetName}Input ${i + 1}, ${nm.long}${lit ? ", selected" : ""}${hint ? ", filled preset" : ""}`);
       btn.setAttribute("aria-pressed", lit ? "true" : "false");
@@ -713,13 +734,20 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       btn.title = btn.dataset.long;
     });
     const fnLit = {
-      sto: this._fn === "sto", rcl: this._fn === "rcl", lock: this._locked, all: sel === 0,
-      off: false, take: !!(this._presetPick || this._userPending !== null),
+      sto: this._fn === "sto", rcl: this._fn === "rcl", lock: this._locked,
+      all: sel === 0 || (inFirst && this._outSet.size === u.outputs),
+      off: false, take: !!(this._presetPick || this._userPending !== null || (inFirst && this._outSet.size > 0)),
     };
     Object.entries(e.fn).forEach(([k, btn]) => {
       btn.classList.toggle("lit", !!fnLit[k]);
       btn.setAttribute("aria-label", btn.dataset.long);
       btn.setAttribute("aria-pressed", fnLit[k] ? "true" : "false");
+      btn.title = btn.dataset.long;
+    });
+    if (e.fn.all) e.fn.all.classList.toggle("flash", inFirst && this._outSet.size < u.outputs);
+    Object.entries(e.vol).forEach(([k, btn]) => {
+      btn.classList.toggle("flash", this._pendingOut && this._sel !== null && !single);
+      btn.setAttribute("aria-label", btn.dataset.long);
       btn.title = btn.dataset.long;
     });
     Object.entries(e.user).forEach(([i, btn]) => {
@@ -746,7 +774,7 @@ class KramerAvMatrixPanelCard extends HTMLElement {
   /* ------------------------------------------------ the status window */
 
   _showIdle(u) {
-    const text = upper(this._idleText(u || this._unit()));
+    const text = upper((this._online() && !this._locked && this._waitPrompt()) || this._idleText(u || this._unit()));
     if (text === this._msgText && !this._msgFixed) return;
     this._show(text, 0, false, true);
   }
@@ -840,6 +868,8 @@ class KramerAvMatrixPanelCard extends HTMLElement {
 
   _cancelAll() {
     this._sel = null;
+    this._outSet = new Set();
+    this._levelIn = null;
     this._pendingOut = false;
     this._fn = null;
     this._cancelEntry();
@@ -872,6 +902,7 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       else if (act === "in") await this._pressInput(u, Number(idx) + 1);
       else if (act === "mode") await this._pressMode(u, idx);
       else if (act === "fn") await this._pressFn(u, idx);
+      else if (act === "vol") await this._pressVol(u, idx);
       else if (act === "user") await this._pressUser(Number(idx));
     } catch (err) {
       this._error(err);
@@ -882,12 +913,12 @@ class KramerAvMatrixPanelCard extends HTMLElement {
 
   /* Anything the card is holding while it waits for the next press: an output choice, STO/RCL, TAKE. */
   _isWaiting() {
-    return this._pendingOut || !!this._fn || this._presetPick !== null || this._userPending !== null;
+    return this._pendingOut || this._levelIn !== null || !!this._fn || this._presetPick !== null || this._userPending !== null;
   }
 
   /* Start, restart or stop the timer that cancels a waiting action. */
   _syncWait(restart) {
-    if (!(this._isWaiting() || this._sel !== null)) {
+    if (!(this._isWaiting() || this._sel !== null || this._levelIn !== null)) {
       clearTimeout(this._waitTimer);
       this._waitTimer = null;
       return;
@@ -925,29 +956,129 @@ class KramerAvMatrixPanelCard extends HTMLElement {
     return new Set([...out].filter((b) => b >= 1 && b <= u.inputs));
   }
 
+  /* What the status window asks for while the card waits: an input for the chosen output, or outputs for the chosen input. */
+  _waitPrompt() {
+    const u = this._unit();
+    if (this._levelIn !== null && this._sel === null) {
+      const n = pad2(this._levelIn);
+      const outs = Array.from(this._outSet).sort((a, b) => a - b);
+      if (!outs.length) return `INPUT ${n} > SELECT OUTPUTS`;
+      const where = outs.length === u.outputs ? "ALL OUTPUTS" : `OUTPUT${outs.length > 1 ? "S" : ""} ${outs.map(pad2).join(" ")}`;
+      return `INPUT ${n} > ${where}. PRESS TAKE`;
+    }
+    if (this._pendingOut && this._sel !== null) {
+      const where = this._sel === 0 ? "ALL OUTPUTS" : `OUTPUT ${pad2(this._sel)}`;
+      return `${where} < SELECT INPUT${u.volume && this._config.show_volume ? " OR CHANGE VOL" : ""}`;
+    }
+    return null;
+  }
+
+  /* An input was pressed first and is waiting for outputs: the output buttons add to or take out of its choice. */
+  _inputFirst(u) {
+    return u.outputs > 1 && this._levelIn !== null && this._sel === null && !this._fn;
+  }
+
   _pressOutput(n) {
+    const u = this._unit();
+    if (this._inputFirst(u)) {
+      const picked = new Set(this._outSet);
+      if (picked.has(n)) picked.delete(n);
+      else picked.add(n);
+      this._outSet = picked;
+      this._show(this._waitPrompt(), 0);
+      return;
+    }
+    // The same output pressed again, while it waits for an input: that ends the choice.
+    if (this._sel === n && this._pendingOut && !this._fn) {
+      this._cancelAll();
+      this._show("DONE", 4000);
+      return;
+    }
     this._fn = null;
     this._cancelEntry();
     this._presetPick = null;
     this._userPending = null;
+    this._levelIn = null;
+    this._outSet = new Set();
     this._sel = n;
     this._pendingOut = true;
-    this._show(`OUTPUT ${pad2(n)} < SELECT INPUT`, 0);
+    this._show(this._waitPrompt(), 0);
+  }
+
+  _layerArg(u) {
+    const layer = this._layer(u);
+    return u.modes && u.audio && layer !== "afv" ? layer : "both";
   }
 
   async _pressInput(u, n) {
     this._userPending = null;
     if (this._fn) return this._enterPreset(u, n);
     const single = u.outputs === 1;
+    if (!single && this._sel === null) {
+      // Input first: choose the outputs it goes to (TAKE confirms).
+      if (this._levelIn === n) {
+        this._cancelAll();
+        this._show("CANCELLED", 4000);
+        return;
+      }
+      this._levelIn = n;
+      this._outSet = new Set();
+      this._show(this._waitPrompt(), 0);
+      return;
+    }
     const target = single ? 1 : this._sel;
-    if (target === null) return;
-    const layer = this._layer(u);
     const outputs = target === 0 ? ["all"] : [String(target)];
-    const sent = { input: String(n), outputs, layer: u.modes && u.audio && layer !== "afv" ? layer : "both" };
+    const sent = { input: String(n), outputs, layer: this._layerArg(u) };
     this._pendingOut = false;
+    if (!single) this._sel = null; // choosing the input ends an output-first choice
     await this._call("set_route", sent);
     const where = single ? "OUTPUT" : target === 0 ? "ALL OUTPUTS" : `OUTPUT ${pad2(target)}`;
     this._show(`INPUT ${pad2(n)} > ${where}`, 4000);
+  }
+
+  /* TAKE after an input was pressed first: send the route to the outputs chosen. */
+  async _takeRoute(u) {
+    const n = this._levelIn;
+    const outs = Array.from(this._outSet).sort((a, b) => a - b);
+    this._cancelAll();
+    if (!outs.length) {
+      this._show("DONE", 4000);
+      return;
+    }
+    const all = outs.length === u.outputs;
+    const where = all ? "ALL OUTPUTS" : `OUTPUT${outs.length > 1 ? "S" : ""} ${outs.map(pad2).join(" ")}`;
+    await this._call("set_route", { input: String(n), outputs: all ? ["all"] : outs.map(String), layer: this._layerArg(u) });
+    this._show(`INPUT ${pad2(n)} > ${where}`, 4000);
+  }
+
+  /* The outputs the volume buttons act on: the chosen output, or all of them after ALL. */
+  _volTargets(u) {
+    if (u.outputs === 1) return [1];
+    if (this._sel === null) return [];
+    return this._sel === 0 ? Array.from({ length: u.outputs }, (_, i) => i + 1) : [this._sel];
+  }
+
+  /* VOL - / VOL +: step each chosen output through the levels the model allows. */
+  async _pressVol(u, k) {
+    this._userPending = null;
+    const targets = this._volTargets(u);
+    if (!targets.length) {
+      this._show("SELECT AN OUTPUT FIRST", 4000);
+      return;
+    }
+    const steps = u.levelSteps.slice().sort((a, b) => a - b);
+    if (!steps.length) return;
+    const groups = new Map();
+    targets.forEach((o) => {
+      const cur = Number(u.levels[String(o)]);
+      let at = steps.indexOf(cur);
+      if (at < 0) at = 0;
+      const next = steps[Math.max(0, Math.min(steps.length - 1, at + (k === "vup" ? 1 : -1)))];
+      groups.set(next, (groups.get(next) || []).concat(String(o)));
+    });
+    for (const [level, outs] of groups) await this._call("set_audio_level", { outputs: outs, level });
+    const where = u.outputs === 1 ? "OUTPUT" : this._sel === 0 ? "ALL OUTPUTS" : `OUTPUT ${pad2(targets[0])}`;
+    this._show(groups.size === 1 ? `${where} VOLUME ${[...groups.keys()][0]} DB` : `${where} VOLUME CHANGED`, 4000);
   }
 
   async _pressMode(u, m) {
@@ -980,6 +1111,12 @@ class KramerAvMatrixPanelCard extends HTMLElement {
 
   async _pressFn(u, k) {
     if (k === "all") {
+      if (this._inputFirst(u)) {
+        // An input was pressed first: ALL picks every output (again, none).
+        this._outSet = this._outSet.size === u.outputs ? new Set() : new Set(Array.from({ length: u.outputs }, (_, i) => i + 1));
+        this._show(this._waitPrompt(), 0);
+        return;
+      }
       if (this._sel === 0 && this._pendingOut) {
         this._cancelAll();
         this._show("CANCELLED", 4000);
@@ -989,9 +1126,11 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       this._cancelEntry();
       this._presetPick = null;
       this._userPending = null;
+      this._levelIn = null;
+      this._outSet = new Set();
       this._sel = 0;
       this._pendingOut = true;
-      this._show("ALL OUTPUTS < SELECT INPUT", 0);
+      this._show(this._waitPrompt(), 0);
     } else if (k === "off") {
       this._userPending = null;
       const single = u.outputs === 1;
@@ -1003,11 +1142,14 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       await this._call("set_route", {
         input: "0",
         outputs: all ? ["all"] : [String(out)],
-        layer: u.modes && u.audio && this._layer(u) !== "afv" ? this._layer(u) : "both",
+        layer: this._layerArg(u),
       });
+      if (!single) this._sel = null; // OFF ends an output-first choice, like choosing an input
       this._show(all ? "ALL OUTPUTS OFF" : single ? "OUTPUT OFF" : `OUTPUT ${pad2(out)} OFF`, 4000);
     } else if (k === "sto" || k === "rcl") {
       this._userPending = null;
+      this._levelIn = null;
+      this._outSet = new Set();
       this._pendingOut = false;
       this._presetPick = null;
       this._cancelEntry();
@@ -1024,7 +1166,12 @@ class KramerAvMatrixPanelCard extends HTMLElement {
       this._fn = k;
       this._showEntry();
     } else if (k === "take") {
-      if (this._fn === "sto" && this._presetPick) await this._store(u);
+      if (this._inputFirst(u)) await this._takeRoute(u);
+      else if (u.outputs > 1 && this._pendingOut && this._sel !== null && !this._fn) {
+        // An output was pressed first: TAKE ends its choice, so it stops waiting for an input.
+        this._cancelAll();
+        this._show("DONE", 4000);
+      } else if (this._fn === "sto" && this._presetPick) await this._store(u);
       else if (this._userPending !== null) {
         const i = this._userPending;
         this._userPending = null;
@@ -1353,8 +1500,9 @@ class KramerAvMatrixPanelCardEditor extends HTMLElement {
           h("option", { value: String(n), text: String(n), selected: Number(c.buttons_per_row) === n }))))));
     if (!single) {
       box.appendChild(this._check("Display input row above output row", ["inputs_first"], c.inputs_first === true));
-      box.appendChild(h("p", { class: "note", text: "Puts the input row on top and the output row underneath. Off keeps the current Kramer layout." }));
     }
+    box.appendChild(this._field("Unit colour",
+      h("input", { type: "color", value: c.unit_color || DEFAULT_UNIT, oninput: (e) => this._set(["unit_color"], e.target.value) })));
     box.appendChild(this._check("Rack-mount ears", ["rack_ears"], c.rack_ears !== false));
     box.appendChild(this._check("Status window", ["show_window"], c.show_window !== false));
     if (!single) {
@@ -1363,12 +1511,16 @@ class KramerAvMatrixPanelCardEditor extends HTMLElement {
         h("input", { type: "color", value: c.segment_color || DEFAULT_SEGMENT, oninput: (e) => this._set(["segment_color"], e.target.value) })));
     }
     if ((a.features || {}).modes) {
-      box.appendChild(this._check("MODE buttons", ["show_mode"], c.show_mode !== false));
+      box.appendChild(this._check("I/O MODE buttons", ["show_mode"], c.show_mode !== false));
       box.appendChild(h("p", { class: "note", text: "While hidden, the audio/video mode can't be changed from this card." }));
+    }
+    if ((a.features || {}).volume) {
+      box.appendChild(this._check("Show volume settings panel", ["show_volume"], c.show_volume !== false));
+      box.appendChild(h("p", { class: "note", text: "OUTPUT VOLUME (VOL -, VOL +) steps the chosen output, or every output after ALL, through the levels this model allows." }));
     }
     box.appendChild(this._check("Function buttons", ["show_function"], c.show_function !== false));
     box.appendChild(h("p", { class: "note",
-      text: "Function buttons are STO, RCL, LOCK, ALL, OFF and TAKE. When they are hidden, presets, OFF and the card lock cannot be used from the card. TAKE is still shown if a custom button needs it." }));
+      text: "Function buttons are STO, RCL, LOCK, ALL, OFF and TAKE. When they are hidden, presets, OFF and the card lock cannot be used from the card. TAKE is still shown when a custom button needs it, and on a unit with several outputs, where it confirms routing from an input." }));
     box.appendChild(this._check("LOCK button", ["lock_button"], c.lock_button !== false));
     box.appendChild(this._field("Lock button hold time (1-10 seconds)",
       h("input", { type: "number", min: "1", max: "10", step: "1", value: c.lock_hold_time || 3,

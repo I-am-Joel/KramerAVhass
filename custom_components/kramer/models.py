@@ -57,6 +57,17 @@ SP11D_NOTES = (
     "and blocking control from Home Assistant. Buttons on the device do not work while it is locked. "
     'Turn it off before using the "Panel lock" switch.'
 )
+SG6005_KEY = "sg-6005"  # the SG-6005 black burst / colour bar / sync generator (not a matrix, so not in MODELS)
+SG6005_NAME = "SG-6005"
+PROTOCOL_SG6005 = "Black Burst Generator"  # shown after the model name, as the other models show their protocol
+SG6005_NOTES = (
+    "**Model-specific limits:**\n\n"
+    "- Serial settings are 9600 baud, 8 data bits, no parity, 1 stop bit, and a null-modem adapter is required.\n"
+    "- Tested with all DIP switches set to OFF.\n"
+    "- H and V black burst controls are restricted to when genlock is enabled.\n"
+    "- Genlock reference signal presence cannot be read by the integration but can be confirmed by the switch's "
+    "front-panel light."
+)
 DIP8_OFF = "off"
 DIP8_ON = "on"
 MAX_PORTS = 127
@@ -273,6 +284,11 @@ def is_vp436(data: Mapping[str, Any]) -> bool:
     return data.get("model") == VP436_KEY
 
 
+def is_sg6005(data: Mapping[str, Any]) -> bool:
+    """Return whether a config entry's data describes an SG-6005 signal generator."""
+    return data.get("model") == SG6005_KEY
+
+
 def is_sp11d(data: Mapping[str, Any]) -> bool:
     """Return whether a config entry's data describes an SP-11D video processor."""
     return data.get("model") == SP11D_KEY
@@ -289,6 +305,8 @@ def resolve_model_name(data: Mapping[str, Any]) -> str:
         return SP11D_NAME
     if is_vp436(data):
         return VP436_NAME
+    if is_sg6005(data):
+        return SG6005_NAME
     key = resolve_model_key(data.get("model"))
     if key:
         return MODELS[key].name
@@ -350,6 +368,8 @@ def resolve_notes(data: Mapping[str, Any]) -> str:
         return SP11D_NOTES
     if is_vp436(data):
         return VP436_NOTES
+    if is_sg6005(data):
+        return SG6005_NOTES
     key = resolve_model_key(data.get("model"))
     return MODELS[key].notes if key else ""
 
@@ -369,6 +389,7 @@ def model_choices() -> list[tuple[str, str]]:
     entries.append((VP729_NAME, PROTOCOL_ASCII, VP729_KEY, model_label(VP729_NAME, PROTOCOL_ASCII)))
     entries.append((SP11D_NAME, PROTOCOL_SP11D, SP11D_KEY, model_label(SP11D_NAME, PROTOCOL_SP11D)))
     entries.append((VP436_NAME, PROTOCOL_ASCII, VP436_KEY, model_label(VP436_NAME, PROTOCOL_ASCII)))
+    entries.append((SG6005_NAME, PROTOCOL_SG6005, SG6005_KEY, model_label(SG6005_NAME, PROTOCOL_SG6005)))
     entries.sort(key=lambda e: (e[0].casefold(), e[1] == PROTOCOL_2BYTE))
     choices = [(key, label) for _, _, key, label in entries]
     choices.append((OTHER, OTHER_LABEL))
@@ -390,6 +411,8 @@ def default_name_for(model: str | None) -> str:
         return SP11D_NAME
     if model == VP436_KEY:
         return VP436_NAME
+    if model == SG6005_KEY:
+        return SG6005_NAME
     key = resolve_model_key(model)
     return MODELS[key].name if key else ""
 

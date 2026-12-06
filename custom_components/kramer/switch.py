@@ -9,7 +9,17 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .entity import KramerConfigEntry, KramerEntity, Sp11dData, Vp436Data, Vp729Data, save_preset_reading, save_refresh
+from .entity import (
+    KramerConfigEntry,
+    KramerEntity,
+    Sg6005Data,
+    Sp11dData,
+    Vp436Data,
+    Vp729Data,
+    save_preset_reading,
+    save_refresh,
+)
+from .sg6005_entity import build as sg6005_build
 from .sp11d_entity import build as sp11d_build
 from .vp436_entity import build as vp436_build
 from .vp729_defs import KIND_SWITCH
@@ -28,6 +38,8 @@ async def async_setup_entry(
         entities += sp11d_build(entry, KIND_SWITCH)
     elif isinstance(data, Vp436Data):
         entities += vp436_build(entry, KIND_SWITCH)
+    elif isinstance(data, Sg6005Data):
+        entities += sg6005_build(entry, "switch")
     else:
         if data.supports_lock and data.client.lock_supported is not False:
             entities.append(KramerLockSwitch(entry))

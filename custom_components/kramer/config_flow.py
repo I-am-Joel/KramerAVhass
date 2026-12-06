@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -27,6 +28,7 @@ from homeassistant.helpers.selector import (
 )
 
 from . import (
+    _without_refresh,
     default_input_names,
     default_output_names,
     effective_names,
@@ -37,6 +39,7 @@ from .address import entries_at_address, name_in_use, unique_default_name
 from .const import (
     CONF_AUDIO_INPUT_NAMES,
     CONF_AUDIO_OUTPUT_NAMES,
+    CONF_ADDRESS_SWITCH,
     CONF_DIP8,
     CONF_FORCE_LOCK,
     CONF_HOST,
@@ -69,6 +72,8 @@ from .models import (
     PROTOCOL_2BYTE,
     SP11D_KEY,
     SP11D_NAME,
+    SG6005_KEY,
+    SG6005_NAME,
     VP436_KEY,
     VP436_NAME,
     VP729_KEY,
@@ -78,6 +83,7 @@ from .models import (
     dip8_address,
     is_protocol_3000,
     is_sp11d,
+    is_sg6005,
     is_vp436,
     is_vp729,
     machine_max_for,
@@ -102,11 +108,18 @@ from .protocol import (
 )
 from .sp11d_protocol import async_probe_sp11d
 from .twobyte import async_probe_two_byte
+from .sg6005_protocol import async_probe_sg6005
 from .vp436_protocol import async_probe_vp436
 from .vp729_protocol import async_probe_vp729
 from .protocol3000 import async_probe_3000
 
 CONF_NAME = "name"
+GO_BACK = "go_back"  # an optional tick box on every form: leave without saving
+UNAVAILABLE = "The unit is not answering just now, so that could not be done. Try again when it is connected."
+
+
+def _go_back_field() -> dict[Any, Any]:
+    return {vol.Optional(GO_BACK, default=False): BooleanSelector()}
 
 
 def _kind(model: str | None) -> str:
@@ -115,6 +128,8 @@ def _kind(model: str | None) -> str:
         return "vp729"
     if model == VP436_KEY:
         return "vp436"
+    if model == SG6005_KEY:
+        return "sg6005"
     return "sp11d" if model == SP11D_KEY else "matrix"
 
 
@@ -127,8 +142,10 @@ def _model_selector() -> SelectSelector:
     return SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN))
 
 
-def _no_reply_key(vp729: bool, sp11d: bool, vp436: bool = False) -> str:
+def _no_reply_key(vp729: bool, sp11d: bool, vp436: bool = False, sg6005: bool = False) -> str:
     """Return the translation key of the "connected, but no answer" error for this kind of device."""
+    if sg6005:
+        return "no_reply_sg6005"
     if vp436:
         return "no_reply_vp436"
     return "no_reply_vp729" if vp729 else "no_reply_sp11d" if sp11d else "no_reply"
@@ -169,6 +186,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
         vp729 = is_vp729(data)
         sp11d = is_sp11d(data)
         vp436 = is_vp436(data)
+        sg6005 = is_sg6005(data)
         host, port = data[CONF_HOST], data[CONF_PORT]
         machine = data.get(CONF_MACHINE, DEFAULT_MACHINE)
         skip_probe = False
@@ -181,6 +199,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
                 and (
                     vp729
                     or vp436
+                    or (old.get(CONF_ADDRESS_SWITCH) == data.get(CONF_ADDRESS_SWITCH) if sg6005 else False)
                     or p3000
                     or (old.get(CONF_DIP8) == data.get(CONF_DIP8) if sp11d else int(old.get(CONF_MACHINE, 0)) == machine)
                 )
@@ -191,6 +210,8 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
                     await async_probe_vp729(host, port)
                 elif vp436:
                     await async_probe_vp436(host, port)
+                elif sg6005:
+                    await async_probe_sg6005(host, port, 1 if data.get(CONF_ADDRESS_SWITCH) == DIP8_ON else 0)
                 elif sp11d:
                     await async_probe_sp11d(host, port, dip8_address(data.get(CONF_DIP8)))
                 elif is_protocol_3000(data):
@@ -200,13 +221,13 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
                 else:
                     await async_probe(host, port, machine)
             except KramerTimeoutError:
-                errors["base"] = _no_reply_3000_key(data) if p3000 else _no_reply_key(vp729, sp11d, vp436)
+                errors["base"] = _no_reply_3000_key(data) if p3000 else _no_reply_key(vp729, sp11d, vp436, sg6005)
                 return None
             except KramerConnectionError:
                 errors["base"] = "cannot_connect"
                 return None
             except KramerError:
-                errors["base"] = _no_reply_3000_key(data) if p3000 else _no_reply_key(vp729, sp11d, vp436)
+                errors["base"] = _no_reply_3000_key(data) if p3000 else _no_reply_key(vp729, sp11d, vp436, sg6005)
                 return None
 
         title = data.pop(CONF_NAME)
@@ -238,7 +259,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
         """Show the model screen."""
         choices = [key for key, _ in model_choices()]
         current = cur.get(CONF_MODEL)
-        default = resolve_model_key(current) or (current if current in (OTHER, OTHER_3000, VP729_KEY, SP11D_KEY, VP436_KEY) else choices[0])
+        default = resolve_model_key(current) or (current if current in (OTHER, OTHER_3000, VP729_KEY, SP11D_KEY, VP436_KEY, SG6005_KEY) else choices[0])
         schema = vol.Schema({vol.Required(CONF_MODEL, default=default): _model_selector()})
         step = "reconfigure" if self.source == "reconfigure" else "user"
         return self.async_show_form(step_id=step, data_schema=schema, errors=errors)
@@ -256,6 +277,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
         vp729 = model == VP729_KEY
         sp11d = model == SP11D_KEY
         vp436 = model == VP436_KEY
+        sg6005 = model == SG6005_KEY
         shared_ok, self._shared_ok = self._shared_ok, False
         if user_input is not None:
             self._data.update(
@@ -305,6 +327,11 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
             elif vp436:
                 self._data.pop(CONF_MACHINE, None)
                 self._data.update({CONF_MODEL: VP436_KEY, CONF_MODEL_NAME: VP436_NAME})
+            elif sg6005:
+                self._data.pop(CONF_MACHINE, None)
+                self._data.update(
+                    {CONF_MODEL: SG6005_KEY, CONF_MODEL_NAME: SG6005_NAME, CONF_ADDRESS_SWITCH: user_input[CONF_ADDRESS_SWITCH]}
+                )
             elif model == OTHER_3000:
                 self._data.pop(CONF_MACHINE, None)
                 self._data[CONF_MODEL] = OTHER_3000
@@ -394,6 +421,13 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
             )
             fields[vol.Required(CONF_FORCE_LOCK, default=bool(cur.get(CONF_FORCE_LOCK, False)))] = BooleanSelector()
+        elif model == SG6005_KEY:
+            fields[vol.Required(CONF_ADDRESS_SWITCH, default=cur.get(CONF_ADDRESS_SWITCH, DIP8_OFF))] = SelectSelector(
+                SelectSelectorConfig(
+                    options=[{"value": DIP8_OFF, "label": "Off (default)"}, {"value": DIP8_ON, "label": "On"}],
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            )
         elif not vp729 and model != VP436_KEY and not is_protocol_3000({CONF_MODEL: model}):
             fields[vol.Required(CONF_MACHINE, default=int(cur.get(CONF_MACHINE, DEFAULT_MACHINE)))] = _number(1, machine_max_for(model))
         note = (
@@ -402,6 +436,8 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
             if vp729
             else "DIP switch 8 on the rear of the device selects its address. Choose Off or On to match the switch's position."
             if sp11d
+            else "Set to match the configuration of DIP switch 1 on the rear panel of the device."
+            if model == SG6005_KEY
             else ""
             if model == VP436_KEY
             else "Make sure it is in Protocol 3000 mode."
@@ -525,6 +561,53 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
         """Initialise."""
         self._slot = 0
         self._contents: dict[int, str] = {}
+        self._result = ""  # what the last action did, shown once on the menu it returns to
+
+    # -- helpers: the dialogue stays open ---------------------------------
+    # Nothing here ends the dialogue except Finish. Every action saves as it goes, then returns to the menu it came
+    # from with a message saying what happened.
+
+    def _take_result(self) -> str:
+        """Return the last action's message, formatted for a menu, and forget it."""
+        result, self._result = self._result, ""
+        return f"\n\n**{result}**" if result else ""
+
+    def _menu(self, step_id: str, options: list[str], placeholders: dict[str, str] | None = None) -> ConfigFlowResult:
+        """Show a menu with the last action's result."""
+        return self.async_show_menu(
+            step_id=step_id,
+            menu_options=options,
+            description_placeholders={**(placeholders or {}), "result": self._take_result()},
+        )
+
+    async def _return_to(self, step: str, result: str = "") -> ConfigFlowResult:
+        """Go back to a menu, saying what happened."""
+        self._result = result
+        return await getattr(self, f"async_step_{step}")()
+
+    def _went_back(self, user_input: dict[str, Any] | None) -> bool:
+        """Return whether a form was submitted with 'Go back without saving' ticked."""
+        return bool(user_input and user_input.get(GO_BACK))
+
+    async def _save(self, options: dict[str, Any]) -> None:
+        """Save the options now, and wait for the integration to reload with them (if it needs to)."""
+        entry = self.config_entry
+        applied = getattr(getattr(entry, "runtime_data", None), "applied_options", None)
+        needs_reload = applied is not None and _without_refresh(options) != applied
+        if not self.hass.config_entries.async_update_entry(entry, options=options) or not needs_reload:
+            return
+        for _ in range(10):  # the reload starts in the background: wait for the entry to leave "loaded"
+            if entry.state is not ConfigEntryState.LOADED:
+                break
+            await asyncio.sleep(0.1)
+        for _ in range(200):  # then wait up to 20 seconds for it to come back
+            if entry.state is ConfigEntryState.LOADED:
+                break
+            await asyncio.sleep(0.1)
+        for _ in range(100):  # and for the unit to answer again
+            if self._live_data() is not None:
+                break
+            await asyncio.sleep(0.1)
 
     # -- helpers --------------------------------------------------------
 
@@ -570,30 +653,24 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
         """Show the device name and notes, then choose between names and presets."""
         if is_vp729(self.config_entry.data):
             return self.async_abort(reason="no_options")
-        if is_sp11d(self.config_entry.data) or is_vp436(self.config_entry.data):
+        if is_sp11d(self.config_entry.data) or is_vp436(self.config_entry.data) or is_sg6005(self.config_entry.data):
             return await self.async_step_init_notes()
         notes = resolve_notes(self.config_entry.data)
         has_presets = resolve_preset_slots(self.config_entry.data) > 0
         menu = ["names", "presets"] if has_presets else ["names"]
         if is_protocol_3000(self.config_entry.data):
             menu.append("edid")
-        return self.async_show_menu(
-            step_id="init",
-            menu_options=menu,
-            description_placeholders={"notes": notes or " ", "name": self.config_entry.title},
-        )
+        menu.append("finish")
+        return self._menu("init", menu, {"notes": notes or " ", "name": self.config_entry.title})
+
+    async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Close the dialogue. Everything has already been saved."""
+        return self.async_create_entry(data=dict(self.config_entry.options))
 
     async def async_step_init_notes(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show the notes of an SP-11D or VP-436/437XL (they have no names or presets to configure here)."""
-        if user_input is not None:
-            return self.async_create_entry(data=dict(self.config_entry.options))
-        return self.async_show_form(
-            step_id="init_notes",
-            data_schema=vol.Schema({}),
-            description_placeholders={
-                "notes": resolve_notes(self.config_entry.data),
-                "name": self.config_entry.title,
-            },
+        return self._menu(
+            "init_notes", ["finish"], {"notes": resolve_notes(self.config_entry.data), "name": self.config_entry.title}
         )
 
     async def async_step_names(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -606,6 +683,8 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
         out_defaults = default_output_names(outputs, " Video" if breakaway else "")
         audio_out_defaults = default_output_names(outputs, " Audio")
         errors: dict[str, str] = {}
+        if self._went_back(user_input):
+            return await self._return_to("init")
 
         def check_inputs(key: str, names: list[str], error: str | None) -> None:
             if error:
@@ -647,7 +726,8 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
                     saved[CONF_AUDIO_OUTPUT_NAMES] = [
                         n if n != d else "" for n, d in zip(audio_out_names, audio_out_defaults, strict=True)
                     ]
-                return self.async_create_entry(data=saved)
+                await self._save(saved)
+                return await self._return_to("init", "Names saved.")
 
         saved_in = effective_names(entry.options.get(CONF_INPUT_NAMES), in_defaults, legacy_input_names(inputs))
         saved_out = effective_names(entry.options.get(CONF_OUTPUT_NAMES), out_defaults, legacy_output_names(outputs))
@@ -672,6 +752,7 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
                 )
             ] = multiline
         # Units with separate audio get a form with "Video output names" and "Audio output names".
+        fields.update(_go_back_field())
         step = "names_av" if breakaway else "names"
         return self.async_show_form(step_id=step, data_schema=vol.Schema(fields), errors=errors)
 
@@ -683,7 +764,9 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
         """Choose a slot (every slot is listed, with whether it is filled on the unit)."""
         data = self._live_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")
+            return await self._return_to("init", UNAVAILABLE)
+        if self._went_back(user_input):
+            return await self._return_to("init")
         if user_input is not None:
             self._slot = int(user_input["preset"])
             self._contents.pop(self._slot, None)
@@ -702,7 +785,8 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
             {
                 vol.Required("preset", default=str(self._slot or 1)): SelectSelector(
                     SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN)
-                )
+                ),
+                **_go_back_field(),
             }
         )
         return self.async_show_form(step_id="presets", data_schema=schema)
@@ -711,14 +795,12 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
         """Choose what to do with the slot."""
         data = self._live_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")
+            return await self._return_to("init", UNAVAILABLE)
         menu = ["store", "recall", "describe"]
         if self._slot in self._descriptions():
             menu.append("forget")
-        menu.append("presets")
-        return self.async_show_menu(
-            step_id="slot", menu_options=menu, description_placeholders=self._placeholders(data)
-        )
+        menu += ["presets", "finish"]
+        return self._menu("slot", menu, self._placeholders(data))
 
     def _scope_field(self, data: KramerData) -> dict[Any, Any]:
         """Return the 'everything or audio only' field for models with separate audio."""
@@ -736,12 +818,14 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
         """Store the present routing in the slot, confirming first if it would overwrite."""
         data = self._live_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")
+            return await self._return_to("init", UNAVAILABLE)
+        if self._went_back(user_input):
+            return await self._return_to("slot")
         client = data.client
         try:
             filled = await client.async_preset_defined(self._slot)
         except KramerError:
-            return self.async_abort(reason="unit_unavailable")
+            return await self._return_to("init", UNAVAILABLE)
         if filled:
             await self._read_contents(data)
         errors: dict[str, str] = {}
@@ -757,11 +841,13 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
                     errors["base"] = "command_failed"
                     placeholders["error"] = str(err)
                 else:
-                    return self.async_abort(reason="preset_stored", description_placeholders=placeholders)
+                    self._contents.pop(self._slot, None)
+                    return await self._return_to("slot", f"Stored the present setup in preset {self._slot:02d}.")
 
         fields: dict[Any, Any] = self._scope_field(data)
         if filled:
             fields[vol.Required("confirm", default=False)] = BooleanSelector()
+        fields.update(_go_back_field())
         placeholders["warning"] = (
             f"**Preset {self._slot:02d} is filled and storing will overwrite it.** {placeholders['contents']}"
             if filled
@@ -775,15 +861,17 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
         """Recall the slot, after confirmation."""
         data = self._live_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")
+            return await self._return_to("init", UNAVAILABLE)
+        if self._went_back(user_input):
+            return await self._return_to("slot")
         client = data.client
         try:
             filled = await client.async_preset_defined(self._slot)
         except KramerError:
-            return self.async_abort(reason="unit_unavailable")
+            return await self._return_to("init", UNAVAILABLE)
         placeholders = self._placeholders(data)
         if not filled:
-            return self.async_abort(reason="slot_blank", description_placeholders=placeholders)
+            return await self._return_to("slot", f"Preset {self._slot:02d} is empty, so there is nothing to recall.")
         await self._read_contents(data)
         placeholders = self._placeholders(data)
         errors: dict[str, str] = {}
@@ -798,10 +886,11 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
                     errors["base"] = "command_failed"
                     placeholders["error"] = str(err)
                 else:
-                    return self.async_abort(reason="preset_recalled", description_placeholders=placeholders)
+                    return await self._return_to("slot", f"Recalled preset {self._slot:02d}.")
 
         fields: dict[Any, Any] = self._scope_field(data)
         fields[vol.Required("confirm", default=False)] = BooleanSelector()
+        fields.update(_go_back_field())
         return self.async_show_form(
             step_id="recall", data_schema=vol.Schema(fields), errors=errors, description_placeholders=placeholders
         )
@@ -810,7 +899,9 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
         """Set the Home Assistant description for the slot (kept in Home Assistant, not on the unit)."""
         data = self._live_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")
+            return await self._return_to("init", UNAVAILABLE)
+        if self._went_back(user_input):
+            return await self._return_to("slot")
         descriptions = self._descriptions()
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -819,10 +910,16 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
                 errors["description"] = error
             else:
                 descriptions[self._slot] = text
-                return self.async_create_entry(
-                    data={**self.config_entry.options, CONF_PRESET_DESCRIPTIONS: serialise_descriptions(descriptions)}
+                await self._save(
+                    {**self.config_entry.options, CONF_PRESET_DESCRIPTIONS: serialise_descriptions(descriptions)}
                 )
-        schema = vol.Schema({vol.Required("description", default=descriptions.get(self._slot, "")): TextSelector()})
+                return await self._return_to("slot", f"Description saved for preset {self._slot:02d}.")
+        schema = vol.Schema(
+            {
+                vol.Required("description", default=descriptions.get(self._slot, "")): TextSelector(),
+                **_go_back_field(),
+            }
+        )
         return self.async_show_form(
             step_id="describe",
             data_schema=schema,
@@ -834,7 +931,9 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
         """Remove the Home Assistant description. The preset on the unit is not touched."""
         data = self._live_data()
         if data is None:
-            return self.async_abort(reason="unit_unavailable")
+            return await self._return_to("init", UNAVAILABLE)
+        if self._went_back(user_input):
+            return await self._return_to("slot")
         errors: dict[str, str] = {}
         if user_input is not None:
             if not user_input.get("confirm"):
@@ -842,10 +941,11 @@ class KramerOptionsFlow(EdidOptionsMixin, OptionsFlow):
             else:
                 descriptions = self._descriptions()
                 descriptions.pop(self._slot, None)
-                return self.async_create_entry(
-                    data={**self.config_entry.options, CONF_PRESET_DESCRIPTIONS: serialise_descriptions(descriptions)}
+                await self._save(
+                    {**self.config_entry.options, CONF_PRESET_DESCRIPTIONS: serialise_descriptions(descriptions)}
                 )
-        schema = vol.Schema({vol.Required("confirm", default=False): BooleanSelector()})
+                return await self._return_to("slot", f"Forgot the Home Assistant description of preset {self._slot:02d}.")
+        schema = vol.Schema({vol.Required("confirm", default=False): BooleanSelector(), **_go_back_field()})
         return self.async_show_form(
             step_id="forget",
             data_schema=schema,

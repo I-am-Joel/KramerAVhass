@@ -112,10 +112,11 @@ def decode(data: bytes) -> EdidInfo:
             h_blank = block[3] | ((block[4] & 0x0F) << 8)
             v_active = block[5] | ((block[7] & 0xF0) << 4)
             v_blank = block[6] | ((block[7] & 0x0F) << 8)
-            resolution = f"{h_active}x{v_active}"
+            interlaced = bool(block[17] & 0x80)
+            resolution = f"{h_active}x{v_active * 2 if interlaced else v_active}"
             total = (h_active + h_blank) * (v_active + v_blank)
             if total:
-                refresh = clock / total
+                refresh = clock / total  # for an interlaced mode this is the field rate (for example 60 for 1080i60)
     return EdidInfo(name, maker, resolution, refresh, data[126] + 1 if len(data) > 126 else 1)
 
 
@@ -205,6 +206,15 @@ _VICS: dict[int, tuple[int, int, bool, int]] = {
     101: (4096, 2160, False, 50),
     102: (4096, 2160, False, 60),
 }
+# The 21:9 (64:27) formats: VIC -> (width, height, hertz). Several share a resolution with a 16:9 format, so they are
+# listed apart, as for example "1920x1080p (21:9)".
+_WIDE_VICS: dict[int, tuple[int, int, int]] = {
+    **{vic: (1280, 720, hz) for vic, hz in zip(range(65, 72), (24, 25, 30, 50, 60, 100, 120), strict=True)},
+    **{vic: (1920, 1080, hz) for vic, hz in zip(range(72, 79), (24, 25, 30, 50, 60, 100, 120), strict=True)},
+    **{vic: (1680, 720, hz) for vic, hz in zip(range(79, 86), (24, 25, 30, 50, 60, 100, 120), strict=True)},
+    **{vic: (2560, 1080, hz) for vic, hz in zip(range(86, 93), (24, 25, 30, 50, 60, 100, 120), strict=True)},
+    **{vic: (3840, 2160, hz) for vic, hz in zip(range(103, 108), (24, 25, 30, 50, 60), strict=True)},
+}
 _AUDIO_FORMATS = {
     1: "LPCM",
     2: "Dolby Digital",
@@ -239,10 +249,14 @@ def _data_blocks(data: bytes) -> list[tuple[int, bytes]]:
 
 
 def supported_video(data: bytes) -> list[str]:
-    """List the video modes an EDID advertises, such as ``1920x1080p: 24, 50, 60 Hz`` (largest first)."""
+    """List the video modes an EDID advertises, such as ``1920x1080p: 24, 50, 60 Hz`` (largest first).
+
+    An interlaced mode shows its full height (1080i, not 540) and its field rate (1080i at 60 Hz). A 21:9 mode
+    is marked, for example ``1920x1080p (21:9): 60 Hz``.
+    """
     if len(data) < BLOCK_SIZE or data[: len(HEADER)] != HEADER:
         return []
-    modes: dict[tuple[int, int, bool], set[int]] = {}
+    modes: dict[tuple[int, int, bool, bool], set[int]] = {}
     unknown: set[int] = set()
     for tag, payload in _data_blocks(data):
         if tag != 2:
@@ -251,7 +265,10 @@ def supported_video(data: bytes) -> list[str]:
             vic = byte & 0x7F if (byte & 0x7F) <= 64 and byte & 0x80 else byte
             if vic in _VICS:
                 width, height, interlaced, hertz = _VICS[vic]
-                modes.setdefault((width, height, interlaced), set()).add(hertz)
+                modes.setdefault((width, height, interlaced, False), set()).add(hertz)
+            elif vic in _WIDE_VICS:
+                width, height, hertz = _WIDE_VICS[vic]
+                modes.setdefault((width, height, False, True), set()).add(hertz)
             else:
                 unknown.add(vic)
     detailed = [data[offset : offset + 18] for offset in (54, 72, 90, 108)]
@@ -266,11 +283,15 @@ def supported_video(data: bytes) -> list[str]:
         total = (width + (block[3] | ((block[4] & 0x0F) << 8))) * (height + (block[6] | ((block[7] & 0x0F) << 8)))
         if width and height and total:
             interlaced = bool(block[17] & 0x80)
-            hertz = round((block[0] | (block[1] << 8)) * 10_000 / total * (2 if interlaced else 1))
-            modes.setdefault((width, height, interlaced), set()).add(hertz)
+            # The detailed timing describes one field of an interlaced mode: double its lines for the picture height.
+            hertz = round((block[0] | (block[1] << 8)) * 10_000 / total)
+            modes.setdefault((width, height * 2 if interlaced else height, interlaced, False), set()).add(hertz)
     lines = [
-        f"{width}x{height}{'i' if interlaced else 'p'}: {', '.join(str(h) for h in sorted(rates))} Hz"
-        for (width, height, interlaced), rates in sorted(modes.items(), key=lambda item: (-item[0][0] * item[0][1], item[0][2]))
+        f"{width}x{height}{'i' if interlaced else 'p'}{' (21:9)' if wide else ''}: "
+        f"{', '.join(str(h) for h in sorted(rates))} Hz"
+        for (width, height, interlaced, wide), rates in sorted(
+            modes.items(), key=lambda item: (-item[0][0] * item[0][1], item[0][2], item[0][3])
+        )
     ]
     if unknown:
         lines.append("Other modes (VIC " + ", ".join(str(v) for v in sorted(unknown)) + ")")

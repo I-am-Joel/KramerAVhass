@@ -10,10 +10,11 @@ from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import SOURCE_MIXED
+from .const import CONF_HOST, CONF_PORT, SOURCE_MIXED, TYPE_MATRIX
 from .entity import (
     KramerConfigEntry,
     KramerEntity,
+    Sg6005Data,
     Sp11dData,
     Vp436Data,
     Vp729Data,
@@ -25,6 +26,7 @@ from .edid_entity import KramerDisplayEdidSensor, KramerInputEdidSensor
 from .edid_store import async_get_store
 from .p3000_entity import is_3000
 from .protocol import MODE_AFV, MODE_BREAKAWAY
+from .sg6005_entity import build as sg6005_build
 from .sp11d_entity import build as sp11d_build
 from .vp436_entity import Vp436FirmwareSensor, Vp436StatusSensor
 from .vp729_defs import KIND_SENSOR
@@ -43,6 +45,8 @@ async def async_setup_entry(
                 Vp729StatusSensor(entry),
                 KramerLastReplySensor(entry),
                 KramerLastErrorSensor(entry),
+                KramerAddressSensor(entry),
+                KramerPortSensor(entry),
                 *vp729_build(entry, KIND_SENSOR),
             ]
         )
@@ -54,12 +58,31 @@ async def async_setup_entry(
                 Vp436FirmwareSensor(entry),
                 KramerLastReplySensor(entry),
                 KramerLastErrorSensor(entry),
+                KramerAddressSensor(entry),
+                KramerPortSensor(entry),
+            ]
+        )
+        return
+    if isinstance(data, Sg6005Data):
+        async_add_entities(
+            [
+                KramerLastReplySensor(entry),
+                KramerLastErrorSensor(entry),
+                KramerAddressSensor(entry),
+                KramerPortSensor(entry),
+                *sg6005_build(entry, "sensor"),
             ]
         )
         return
     if isinstance(data, Sp11dData):
         async_add_entities(
-            [KramerLastReplySensor(entry), KramerLastErrorSensor(entry), *sp11d_build(entry, KIND_SENSOR)]
+            [
+                KramerLastReplySensor(entry),
+                KramerLastErrorSensor(entry),
+                KramerAddressSensor(entry),
+                KramerPortSensor(entry),
+                *sp11d_build(entry, KIND_SENSOR),
+            ]
         )
         return
     client = data.client
@@ -67,6 +90,8 @@ async def async_setup_entry(
         KramerStatusSensor(entry),
         KramerLastReplySensor(entry),
         KramerLastErrorSensor(entry),
+        KramerAddressSensor(entry),
+        KramerPortSensor(entry),
     ]
     if client.outputs > 1:
         entities.append(KramerRoutingSensor(entry))
@@ -160,6 +185,57 @@ class _DiagnosticSensor(KramerEntity, SensorEntity):
     def available(self) -> bool:
         """Stay available so the last problem can still be read."""
         return True
+
+
+class _ConnectionSensor(KramerEntity, SensorEntity):
+    """The address a device is set up with (what was entered in the setup or Reconfigure screen)."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, entry: KramerConfigEntry, key: str) -> None:
+        """Initialise."""
+        super().__init__(entry, key)
+        self._entry = entry
+
+    @property
+    def available(self) -> bool:
+        """Always shown: it reports the setting, not the device's state."""
+        return True
+
+
+class KramerAddressSensor(_ConnectionSensor):
+    """The configured IP address (or host name)."""
+
+    _attr_name = "IP address"
+    _attr_icon = "mdi:ip-network"
+
+    def __init__(self, entry: KramerConfigEntry) -> None:
+        """Initialise."""
+        super().__init__(entry, "configured_host")
+
+    @property
+    def native_value(self) -> str:
+        """Return the address."""
+        return str(self._entry.data.get(CONF_HOST, ""))
+
+
+class KramerPortSensor(_ConnectionSensor):
+    """The configured TCP port."""
+
+    _attr_name = "Port"
+    _attr_icon = "mdi:ethernet"
+
+    def __init__(self, entry: KramerConfigEntry) -> None:
+        """Initialise."""
+        super().__init__(entry, "configured_port")
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the port."""
+        try:
+            return int(self._entry.data.get(CONF_PORT))
+        except (TypeError, ValueError):
+            return None
 
 
 class KramerLastReplySensor(_DiagnosticSensor):
@@ -396,6 +472,7 @@ class KramerStatusSensor(KramerEntity, SensorEntity):
         audio_routes = [client.audio_routes.get(o) if online else None for o in outputs] if has_audio else []
         return {
             "schema_version": STATUS_SCHEMA_VERSION,
+            "type": TYPE_MATRIX,
             "name": self._title,
             "model": data.model_name,
             "protocol": data.protocol,
@@ -407,6 +484,7 @@ class KramerStatusSensor(KramerEntity, SensorEntity):
                 "off": data.supports_off,
                 "lock": data.supports_lock and client.lock_supported is not False,
                 "presets": data.preset_slots,
+                "volume": bool(data.audio_levels),
             },
             "mode": mode,
             "input_names": list(data.input_names),

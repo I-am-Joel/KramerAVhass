@@ -23,6 +23,7 @@ SERVICE_SET_ROUTE = "set_route"
 SERVICE_STORE_PRESET = "store_preset"
 SERVICE_RECALL_PRESET = "recall_preset"
 SERVICE_SET_ROUTING_MODE = "set_routing_mode"
+SERVICE_SET_AUDIO_LEVEL = "set_audio_level"
 
 ATTR_INPUT = "input"
 ATTR_OUTPUTS = "outputs"
@@ -58,6 +59,13 @@ _SET_ROUTE_SCHEMA = vol.Schema(
 
 _ROUTING_MODE_SCHEMA = vol.Schema(
     {vol.Required(ATTR_MODE): vol.In(["afv", "breakaway"])},
+).extend(cv.TARGET_SERVICE_FIELDS)
+
+_AUDIO_LEVEL_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_OUTPUTS): vol.All(cv.ensure_list, [cv.string]),
+        vol.Required("level"): vol.Coerce(int),
+    }
 ).extend(cv.TARGET_SERVICE_FIELDS)
 
 _STORE_SCHEMA = vol.Schema(
@@ -238,6 +246,23 @@ async def _handle_set_routing_mode(hass: HomeAssistant, call: ServiceCall) -> No
         await _run(data.client.async_set_mode(MODE_AFV if call.data[ATTR_MODE] == "afv" else MODE_BREAKAWAY))
 
 
+async def _handle_set_audio_level(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Set the audio level of one or more outputs (only the levels the model allows are accepted)."""
+    for entry in _target_entries(hass, call):
+        data = entry.runtime_data
+        if not data.audio_levels:
+            raise ServiceValidationError(f"{data.model_name} has no audio level setting")
+        level = call.data["level"]
+        if level not in data.audio_levels:
+            allowed = ", ".join(str(value) for value in data.audio_levels)
+            raise ServiceValidationError(f"{level} dB is not available on {data.model_name} (choose from {allowed})")
+        outputs = _resolve_outputs(data, call.data[ATTR_OUTPUTS])
+        if outputs == [0]:
+            outputs = list(range(1, len(data.output_names) + 1))
+        for output in outputs:
+            await _run(data.client.async_set_level(output, level))
+
+
 async def _handle_store_preset(hass: HomeAssistant, call: ServiceCall) -> None:
     """Store the present routing in a slot (refuses a filled slot unless confirmed)."""
     for entry in _target_entries(hass, call):
@@ -306,6 +331,9 @@ def async_register_services(hass: HomeAssistant) -> None:
     async def set_routing_mode(call: ServiceCall) -> None:
         await _handle_set_routing_mode(hass, call)
 
+    async def set_audio_level(call: ServiceCall) -> None:
+        await _handle_set_audio_level(hass, call)
+
     async def store_preset(call: ServiceCall) -> None:
         await _handle_store_preset(hass, call)
 
@@ -349,5 +377,6 @@ def async_register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_RESET_EDID, reset_edid, schema=_RESET_EDID_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SET_ROUTE, set_route, schema=_SET_ROUTE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SET_ROUTING_MODE, set_routing_mode, schema=_ROUTING_MODE_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_SET_AUDIO_LEVEL, set_audio_level, schema=_AUDIO_LEVEL_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_STORE_PRESET, store_preset, schema=_STORE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_RECALL_PRESET, recall_preset, schema=_RECALL_SCHEMA)

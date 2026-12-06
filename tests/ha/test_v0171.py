@@ -289,7 +289,7 @@ async def test_vp436_reboot_and_factory_reset(hass: HomeAssistant) -> None:
             await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
         assert str(warning.value) == (
             "This will restore every setting on the device to its factory default. This cannot be undone. "
-            "Are you sure? Press the button again within 30 seconds to confirm."
+            "Are you sure? Press the button again within 10 seconds to confirm."
         )
         assert sim.state["brightness"] == 99
         await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)

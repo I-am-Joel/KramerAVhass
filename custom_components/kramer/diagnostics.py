@@ -14,7 +14,7 @@ from .const import (
     CONF_OUTPUT_NAMES,
     CONF_PRESET_DESCRIPTIONS,
 )
-from .entity import KramerConfigEntry, Sp11dData, Vp436Data, Vp729Data
+from .entity import KramerConfigEntry, Sg6005Data, Sp11dData, Vp436Data, Vp729Data
 from .sp11d_defs import BY_FN as BY_FN_SP
 
 TO_REDACT = {
@@ -54,6 +54,34 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: KramerC
                 "force_lock": client.force_lock,
                 "values": {str(fn): value for fn, value in sorted(client.values.items())},
                 "left_out_reads": [BY_FN_SP.get(fn).name if BY_FN_SP.get(fn) else fn for fn in sorted(client.quarantined)],
+                "unexpected_replies": dict(client.unmatched),
+                "last_reply": client.last_reply.isoformat() if client.last_reply else None,
+                "last_error": client.last_error,
+                "last_error_time": client.last_error_time.isoformat() if client.last_error_time else None,
+            },
+        }
+    if isinstance(data, Sg6005Data):
+        return {
+            "entry": async_redact_data(
+                {
+                    "title": entry.title,
+                    "unique_id": entry.unique_id,
+                    "data": dict(entry.data),
+                    "options": dict(entry.options),
+                },
+                TO_REDACT,
+            ),
+            "model": data.model_name,
+            "protocol": data.protocol,
+            "firmware": client.firmware,
+            "state": {
+                "available": client.available,
+                "standard": client.standard,
+                "genlock": client.genlock,
+                "counts": dict(sorted(client.counts.items())),
+                "colour_bar": client.bar,
+                "matte": dict(sorted(client.matte.items())),
+                "left_out_reads": sorted(client.quarantined),
                 "unexpected_replies": dict(client.unmatched),
                 "last_reply": client.last_reply.isoformat() if client.last_reply else None,
                 "last_error": client.last_error,

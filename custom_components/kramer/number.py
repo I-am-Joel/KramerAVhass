@@ -8,7 +8,17 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import MAX_PRESET_READ_MINUTES, MAX_REFRESH, MIN_PRESET_READ_MINUTES, MIN_REFRESH
-from .entity import KramerConfigEntry, KramerEntity, Sp11dData, Vp436Data, Vp729Data, save_preset_reading, save_refresh
+from .entity import (
+    KramerConfigEntry,
+    KramerEntity,
+    Sg6005Data,
+    Sp11dData,
+    Vp436Data,
+    Vp729Data,
+    save_preset_reading,
+    save_refresh,
+)
+from .sg6005_entity import build as sg6005_build
 from .sp11d_entity import build as sp11d_build
 from .vp436_entity import build as vp436_build
 from .vp729_defs import KIND_NUMBER
@@ -26,6 +36,8 @@ async def async_setup_entry(
         entities += sp11d_build(entry, KIND_NUMBER)
     elif isinstance(entry.runtime_data, Vp436Data):
         entities += vp436_build(entry, KIND_NUMBER)
+    elif isinstance(entry.runtime_data, Sg6005Data):
+        entities += sg6005_build(entry, "number")
     elif entry.runtime_data.preset_slots > 0:
         entities.append(KramerPresetReadMinutes(entry))
     async_add_entities(entities)

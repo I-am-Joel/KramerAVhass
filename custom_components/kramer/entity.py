@@ -24,13 +24,14 @@ from .const import (
     SOURCE_MIXED,
     SOURCE_OFF,
 )
-from .models import PROTOCOL_2000, PROTOCOL_ASCII, PROTOCOL_SP11D, model_label
+from .models import PROTOCOL_2000, PROTOCOL_ASCII, PROTOCOL_SG6005, PROTOCOL_SP11D, model_label
 from .protocol import KramerClient, KramerError
+from .sg6005_protocol import Sg6005Client
 from .sp11d_protocol import Sp11dClient
 from .vp436_protocol import Vp436Client
 from .vp729_protocol import Vp729Client
 
-RESET_CONFIRM_SECONDS = 30
+RESET_CONFIRM_SECONDS = 10
 
 
 def _now() -> float:
@@ -120,7 +121,19 @@ class Vp436Data:
     protocol: str = PROTOCOL_ASCII
 
 
-type KramerConfigEntry = ConfigEntry[KramerData | Vp729Data | Sp11dData | Vp436Data]
+@dataclass
+class Sg6005Data:
+    """Everything the platforms need for an SG-6005, stored on the config entry (see Vp729Data)."""
+
+    client: Sg6005Client
+    model_name: str
+    custom_refresh: bool = False
+    refresh_seconds: int = 60
+    applied_options: dict = field(default_factory=dict)
+    protocol: str = PROTOCOL_SG6005
+
+
+type KramerConfigEntry = ConfigEntry[KramerData | Vp729Data | Sp11dData | Vp436Data | Sg6005Data]
 
 
 def source_options(data: KramerData) -> list[str]:
@@ -269,10 +282,10 @@ def save_preset_reading(
 
 
 class DoublePressButton(KramerEntity, ButtonEntity):
-    """A button that needs two presses within 30 seconds.
+    """A button that needs two presses within 10 seconds.
 
     The first press arms it and Home Assistant shows the warning as an error pop-up (so nothing
-    happens by accident); a second press within 30 seconds carries the action out.
+    happens by accident); a second press within 10 seconds carries the action out.
     """
 
     _warning = ""
@@ -285,7 +298,7 @@ class DoublePressButton(KramerEntity, ButtonEntity):
 
     @property
     def armed(self) -> bool:
-        """Return whether the first press was made and the 30 seconds have not run out."""
+        """Return whether the first press was made and the 10 seconds have not run out."""
         return _now() <= self._armed_until
 
     @property
@@ -322,7 +335,7 @@ class DoublePressButton(KramerEntity, ButtonEntity):
         raise NotImplementedError
 
     async def async_press(self) -> None:
-        """First press: arm and show the warning. A second press within 30 seconds: act."""
+        """First press: arm and show the warning. A second press within 10 seconds: act."""
         if self.armed:
             self._disarm()
             await self._act()

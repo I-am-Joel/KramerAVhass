@@ -269,6 +269,9 @@ MIT, as the original. The original copyright notice is kept in [LICENSE](LICENSE
 [p2000]: https://kramerav.com/downloads/protocols/protocol_2000_rev0_51.pdf
 [p3000]: https://k.kramerav.com/downloads/protocols/protocol_3000_3.0_master_user.pdf
 
+
+
+
 # KramerAV Matrix Panel Card
 
 <img width="1800" alt="The card displaying a Kramer VS-812 8 way switcher" src="https://github.com/user-attachments/assets/2898fd2f-47b4-4507-918a-464c645ef93d" />
@@ -289,10 +292,10 @@ The card reads the integration's **Status** sensor and calls the integration's a
 - Seven segment displays show which input feeds each output.
 - A straight (single-output) switch gets a simpler panel automatically: there is no OUTPUT section, no ALL button and no INPUT heading, and pressing an input routes it at once (`INPUT 05 > OUTPUT`). The lit input button shows the current route.
 - **Six optional custom buttons** run any Home Assistant action (a script, a scene or any action call). Each can be set to need **TAKE** first, if wanted. To switch a device, choose **Perform action** and pick the action (for example `light.toggle`) and its target. **Toggle** and **More info** act on an optional **Entity** set for that button.
-<img width="1010" alt="Define up to six of your own custom buttons" src="https://github.com/user-attachments/assets/d875dd4d-0fab-478b-b283-6bfb9c39120f" />
 - **LOCK** locks the virtual panel of the specific display on which it is pressed. This status is held in that browser and survives a reload. This means that a wall panel can be protected from accidental button presses. It does not alter the unit's own front panel lock or other instances of the dashboard card. Hold the button for three seconds to lock or unlock. A normal tap only shows `HOLD FOR 3 SECONDS TO LOCK`, so an accidental touch cannot un/lock the panel. The window then shows `PANEL LOCKED` or `PANEL UNLOCKED`.
 - Press and hold any button on a touch screen to see its long name in the status window.
-- **Powered off.** When the device is powered off or not reachable by the integration, the card's and seven segment displays go dark and the window shows `OFFLINE`. The panel will light back up and show the latest routing once power and/or the connection is restored.
+- **Powered off.** When the device is powered off or not reachable by the integration, the card's lights and seven segment displays go dark and the window shows `OFFLINE`. The panel will light back up and show the latest routing once power and/or the connection is restored.
+<img width="1010" alt="Define up to six of your own custom buttons" src="https://github.com/user-attachments/assets/d875dd4d-0fab-478b-b283-6bfb9c39120f" />
 
 ## Setting it up
 
@@ -300,12 +303,14 @@ In the card editor, choose the unit's **Status** sensor (for example `sensor.din
 
 | Tab | What it does |
 | --- | --- |
-| Configuration | The unit; buttons per row (2, 4, 8, 16 or 32); display/hide: rack-mount ears, the status window, the seven segment displays (and their colour), the function buttons panel (STO, RCL, LOCK, ALL, OFF and TAKE), the LOCK button (and its hold time), the custom buttons panel and the model number row. You can invert the Input and Output rows and change the background colour of the virtual panel; adjust the hold time before a button's long name are shown. For a unit with a single output the seven segment options are not shown. |
+| Configuration | The unit; buttons per row (2, 4, 8, 16 or 32); display/hide: rack-mount ears, the status window, the seven segment displays (and their colour), the function buttons panel (STO, RCL, LOCK, ALL, OFF and TAKE), the LOCK button (and its hold time), the custom buttons panel, volume, mode functions and the model number row. You can invert the Input and Output rows and change the background colour of the virtual panel; adjust the hold time before a button's long name is shown. For a unit with a single output the seven segment options are not shown. |
 | Button styles | Customisable button colours for video, audio and audio follows video statuses, with colour-blind-safe defaults and a "Return to default" button. |
 | Custom buttons | Customisable panel heading, then six expandable rows. Each button has a label (up to four characters), a long name, an action, an optional entity (for Toggle and More info), and "Enforce PRESS "TAKE" before running". Every button's row has a "Show" switch (a hidden button is greyed out in the editor and the remaining buttons close up on the card to fill the gap it leaves), handles to change button order and a delete option. |
 | Button names | Short (four-character) and long names for video and audio inputs and outputs (the output lists are hidden for a single-output unit). Short labels can be blank. Each list has a paste box (one name per line) and the option to "Use the integration's names". |
 
 <img width="2054" alt="Kramer matrix card editor view" src="https://github.com/user-attachments/assets/fb86f771-866f-45b7-b167-f05381fa8f0c" />
+
+<img width="2050" alt="Define the card's button colours" src="https://github.com/user-attachments/assets/85948c74-4f2a-4579-ae49-1fc09ad2fc90" />
 
 Names default to those defined in the integration but can be renamed in each card. A short label for a button whose integration name is still at default (eg "Input 001 Video") is left blank and the button shows only its panel number.
 
@@ -359,13 +364,11 @@ names:
 
 - The offline panel needs integration 0.14.3 or later. With an older integration a powered-off unit shows the first message above.
 - The card supports single and matrix switchers but not other device types supported by the integration.
-- One unit per card. Several units, daisy-chaining are not supported by the card.
+- One unit per card - several daisy-chained units are not supported on a single card.
 - The card does not show the unit's own front panel lock state, it shows a specific dashboard panel's lock state.
 - For custom buttons that call an action (`perform-action`), the card reports success or failure. Other action types (navigate, URL, more info, toggle) are handed to Home Assistant, which does not report back, so they always show as done.
 
 ## Accessibility
-
-<img width="2050" alt="Define the card's button colours" src="https://github.com/user-attachments/assets/85948c74-4f2a-4579-ae49-1fc09ad2fc90" />
 
 - Every button can be reached with Tab and pressed with Enter or Space, and the focused button has a clear outline. To lock or unlock from the keyboard, hold Enter or Space on LOCK for the lock hold time.
 - Each button announces its long name and state, for example "Output 3, Kitchen, selected". The status window is announced when its message changes.

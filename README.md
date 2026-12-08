@@ -1,6 +1,6 @@
 # Kramer AV for Home Assistant
 
-Control and monitor Kramer matrix switchers and presentation scalers from Home Assistant, with
+Control and monitor Kramer matrix switchers, presentation scalers and signal generators from Home Assistant, with
 two-way control: changes made on the unit's front panel appear in Home
 Assistant and changes made in Home Assistant are reflected at
 the unit.

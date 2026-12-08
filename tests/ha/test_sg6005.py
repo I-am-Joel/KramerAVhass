@@ -38,7 +38,7 @@ def entity_id(hass, entry, domain: str, key: str) -> str:
 
 
 async def test_entities_and_states(hass: HomeAssistant) -> None:
-    """Entities are created with the unit's values and the names carry (normal=...)."""
+    """Entities are created with the unit's values and the names carry (default=...)."""
     sim = Sg6005Sim()
     entry = await setup(hass, sim)
     status = hass.states.get(entity_id(hass, entry, "sensor", "status"))
@@ -49,10 +49,10 @@ async def test_entities_and_states(hass: HomeAssistant) -> None:
     assert hass.states.get(entity_id(hass, entry, "select", "video_standard")).state == "PAL"
     assert hass.states.get(entity_id(hass, entry, "switch", "genlock")).state == "off"
     bar = hass.states.get(entity_id(hass, entry, "select", "colour_bar"))
-    assert "normal=" in bar.attributes["friendly_name"]
+    assert "default=" in bar.attributes["friendly_name"]
     hsync = hass.states.get(entity_id(hass, entry, "number", "h_sync"))
     assert float(hsync.state) == 0
-    assert "(normal=0 µs)" in hsync.attributes["friendly_name"]
+    assert "(default=0 µs)" in hsync.attributes["friendly_name"]
     sch = hass.states.get(entity_id(hass, entry, "number", "sch"))
     assert sch.attributes["normal"] == 0
     assert hass.states.get(entity_id(hass, entry, "sensor", "firmware")).state == "1.3"

@@ -59,7 +59,7 @@ SP11D_NOTES = (
 )
 SG6005_KEY = "sg-6005"  # the SG-6005 black burst / colour bar / sync generator (not a matrix, so not in MODELS)
 SG6005_NAME = "SG-6005"
-PROTOCOL_SG6005 = "Black Burst Generator"  # shown after the model name, as the other models show their protocol
+PROTOCOL_SG6005 = "Signal Generator"  # shown after the model name, as the other models show their protocol
 SG6005_NOTES = (
     "**Model-specific limits:**\n\n"
     "- Serial settings are 9600 baud, 8 data bits, no parity, 1 stop bit, and a null-modem adapter is required.\n"

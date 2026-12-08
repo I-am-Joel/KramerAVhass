@@ -34,7 +34,7 @@ def test_manifest_loads_after_the_frontend_and_http() -> None:
     """The card is added through the frontend and the web server, so they load first."""
     manifest = json.loads((FOLDER / "manifest.json").read_text())
     assert manifest["after_dependencies"] == ["frontend", "http"]
-    assert manifest["version"] == "0.20.0"
+    assert manifest["version"] == "0.20.1"
 
 
 def test_the_card_file_is_the_one_that_comes_with_the_integration() -> None:

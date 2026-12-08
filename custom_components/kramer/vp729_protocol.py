@@ -50,6 +50,8 @@ from .protocol import (
 )
 from .vp729_defs import (
     BY_FN,
+    CORNER_H,
+    CORNER_V,
     DEPENDENTS,
     INPUT_DEPENDENT_FNS,
     POWER_FN,
@@ -376,8 +378,13 @@ class Vp729Client:
                 return
             got = await self._verify(fn, value)
         if got != value:
+            hint = (
+                ". The corner limits depend on the output resolution, and raising one corner can lower what another will take"
+                if fn in CORNER_H + CORNER_V
+                else ""
+            )
             raise KramerCommandError(
-                f"The unit did not accept {value} ({describe_command(fn, write=True, value=value)}); it still reads {got}"
+                f"The unit did not accept {value} ({describe_command(fn, write=True, value=value)}); it still reads {got}{hint}"
             )
         self.values[fn] = value
         self._after_change(fn)

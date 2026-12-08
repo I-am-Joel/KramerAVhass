@@ -977,7 +977,7 @@ async def test_vs808yc_model(hass: HomeAssistant) -> None:
     ]
     assert "VS-808YC (Protocol 2000)" in labels
     assert labels[:4] == [
-        "SG-6005 (Black Burst Generator)",
+        "SG-6005 (Signal Generator)",
         "SIS-4x4 (2-byte protocol)",
         "SP-11D (Video processor protocol)",
         "VP-436/437XL (ASCII)",

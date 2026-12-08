@@ -45,7 +45,7 @@
           "port": "Port",
           "machine": "Machine number (default is 1)",
           "dip8": "DIP switch 8 position",
-          "address_switch": "Device address",
+          "address_switch": "Device address control (DIP 1 on rear panel)",
           "force_lock": "Panel lock (forced)"
         },
         "data_description": {

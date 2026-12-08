@@ -32,7 +32,7 @@ RESET_WARNING = (
     "This will restore every setting on the device to its factory default. This cannot be undone. Are you sure?"
 )
 
-# "(normal=...)" is what the device holds after a factory reset. SCH is shown without it in its name, because
+# "(default=...)" is what the device holds after a factory reset. SCH is shown without it in its name, because
 # its normal value is -180° for PAL with genlock on and 0° otherwise (the "normal" attribute carries the right one).
 _NORMAL_IN_NAME = {
     "h_black_burst": "0 µs",
@@ -44,7 +44,7 @@ _MATTE_NAMES = {"matte_y": "Matte Y", "matte_ry": "Matte R-Y", "matte_by": "Matt
 
 
 def _name(delay: Delay) -> str:
-    return f"{delay.name} (normal={_NORMAL_IN_NAME[delay.key]})" if delay.key in _NORMAL_IN_NAME else delay.name
+    return f"{delay.name} (default={_NORMAL_IN_NAME[delay.key]})" if delay.key in _NORMAL_IN_NAME else delay.name
 
 
 class Sg6005Select(KramerEntity, SelectEntity):
@@ -76,7 +76,7 @@ class Sg6005Select(KramerEntity, SelectEntity):
 class Sg6005BarSelect(KramerEntity, SelectEntity):
     """The colour bar pattern."""
 
-    _attr_name = f"Colour bar (normal={BAR_PATTERNS[BAR_FACTORY]})"
+    _attr_name = f"Colour bar (default={BAR_PATTERNS[BAR_FACTORY]})"
     _attr_icon = "mdi:palette"
     _attr_options = list(BAR_PATTERNS.values())
 

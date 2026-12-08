@@ -87,8 +87,8 @@ def test_fixed_ranges_do_not_change_with_resolution():
 
 def test_user_delay_is_renamed():
     """User delay is renamed."""
-    assert BY_FN[54].name == "Audio delay (user defined mode) (normal=0 ms)"
-    assert BY_FN[53].name == "Audio delay mode"
+    assert BY_FN[54].name == "Audio delay (user defined mode) (default=0 ms)"
+    assert BY_FN[53].name == "Audio delay mode (default=Dynamic)"
 
 
 # ---- reasons -----------------------------------------------------------------------

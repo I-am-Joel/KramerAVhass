@@ -436,7 +436,7 @@ class KramerConfigFlow(ConfigFlow, domain=DOMAIN):
             if vp729
             else "DIP switch 8 on the rear of the device selects its address. Choose Off or On to match the switch's position."
             if sp11d
-            else "Set to match the configuration of DIP switch 1 on the rear panel of the device."
+            else "Set \"Device address control\" to match the configuration of DIP switch 1 on the rear panel of the device."
             if model == SG6005_KEY
             else ""
             if model == VP436_KEY

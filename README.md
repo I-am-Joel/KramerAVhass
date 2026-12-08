@@ -28,14 +28,14 @@ Depending on the features your device supports, the integration creates one devi
 | In step | `binary_sensor` | One per output, on models with separate audio. On while that output's audio and video come from the same input. |
 | Read only sensors | `sensor`, `binary_sensor` | Numerous sensors are exposed. Depending on what can be read from the unit, these can include firmware version, routing summary, total number of stored presets and connection status. |
 
-All inputs and outputs can all be renamed from defaults.
+All inputs and outputs can be renamed from defaults.
 
 ## How it connects
 
-The integration uses one of Kramer's [Protocol 2000][p2000], [Protocol 3000][p3000] or their older 2-byte protocol for straight and matrix switchers and their ASCII commands for presentation scalers, over a single TCP connection. It was built to work via either serial (RS-232) or ethernet.
+Depending on the device, the integration uses Kramer's [Protocol 2000][p2000], [Protocol 3000][p3000], 2-byte, ASCII, video processor and signal generator protocols, over a single TCP connection. It was built to work via either serial (RS-232) or ethernet.
 
 ```
-Home Assistant --- network --- ethernet->serial bridge>RS-232/direct ethernet --- Kramer
+Home Assistant > network > optional ethernet to serial bridge > Kramer device
 ```
 
 <img width="900" alt="kramer-integration-add-device-1" src="https://github.com/user-attachments/assets/eb85bd78-3dd1-4ae8-8ee6-be826250a06b" />
@@ -43,7 +43,7 @@ Home Assistant --- network --- ethernet->serial bridge>RS-232/direct ethernet --
 The integration:
 
 - keeps a connection open for each device and reconnects by itself if a bridge or the switcher loses power or the network drops;
-- asks the device for its full state when it connects, acts on messages the unit sends as it changes and re-reads full state, defaulted to once per minute;
+- asks the device for its full state when it connects, acts on messages the unit sends as it changes and re-reads its full state once per minute.
 
 ## The Status sensor
 
@@ -54,7 +54,7 @@ Each connected device has a **Status** sensor (a diagnostic entity, with an enti
 | `schema_version` | Version of this attribute layout (see below). |
 | `name`, `model` | The name you gave the device and the model name. |
 | `inputs`, `outputs` | Number of inputs and outputs. |
-| `features` | What the model supports: `modes`, `audio`, `off`, `lock` (each true or false) and `presets` (the number of presets, 0 if none). |
+| `features` | What the model supports: `modes`, `audio`, `off`, `lock` (each true or false), `volume` and `presets` (the number of presets, 0 if none). |
 | `mode` | `afv` or `breakaway`, or empty on models without modes. |
 | `input_names`, `audio_input_names` | Video (or only) and audio input names, in order. The audio list is empty on models without separate audio. |
 | `output_names`, `audio_output_names` | Video (or only) and audio output names, in order. The audio list is empty on models without separate audio. |
@@ -74,7 +74,7 @@ Home Assistant 2025.1 or later.
 
 1. Connect your device either directly via ethernet or using an ethernet-to-serial bridge (if required). 
 2. If using a bridge, use matching serial settings, set it to raw TCP server mode and check whether a null-modem adaptor is required.
-3. Check the DIP switches on your device to ensure they match the needed configuration. Depending on the model, these may be on the rear, underside or inside of the device. On the VS-162AV, for instance, a DIP switch on the rear defines whether a null-modem adapter is required or a straight-through cable will work. On other models this cannot be defined and you must either use a null-modem cable or a null-modem adaptor with a straight-through cable.
+3. Check the DIP switches on your device to ensure they match the needed configuration. Depending on the model, these may be on the rear, underside or inside of the device. On the VS-162AV, for instance, a DIP switch on the rear defines whether a null-modem adaptor is required or a straight-through cable will work. On other models this cannot be defined and you must either use a null-modem cable or a null-modem adaptor with a straight-through cable.
 4. Check and set the device's **machine number** using the DIP switch configuration set out in the manual. The factory default will be machine 1. Daisy-chained units each require a different machine number (see limitations, below).
 5. Assign the device a unique, fixed IP address in the same range as your Home Assistant computer and note the TCP port it listens on.
 6. If Home Assistant or a computer on your network cannot see your bridge or device, try keeping HASS/your computer and the bridge/device on a network path that does not block or isolate them from one another. This could be limited by a software configuration on your router or something else. During testing I found TP-Link routers blocked Brainboxes bridges and direct ethernet connections to Kramer devices. Using a physical network path that used unmanaged switches and avoided the routers resolved this.
@@ -95,7 +95,7 @@ Copy the `custom_components/kramer` folder from this repository into the
 
 ## Adding a device
 
-1. Go to **Settings > Devices & services > Integrations > Kramer **
+1. Go to **Settings > Devices & services > Integrations > Kramer**
 2. Click **Add device** at the top of the page.
 3. Select from the list of existing device definitions or **Other**.
 4. For matrix/switchers, if your model is not listed, choosing **Other** will enable you to define your device's configuration manually, including model name, connections, AV breakout support and presets. You can set any size of switcher or matrix, up to 127x127 (the maximum supported by Protocol 2000). There is no "other" option for other device types. Although untested, pairing an unlisted model with one of the same type as a listed model, should still expose most features, so long as they use the same communication protocol.
@@ -105,6 +105,7 @@ Copy the `custom_components/kramer` folder from this repository into the
 ### Changing settings later
 
 - **Reconfigure** (three-dot menu by your device in the integration): change available options relevant to your device, including name, address, port, machine number, model and number of supported presets. You cannot use reconfigure to switch between different device types (eg a Matrix switcher for a Presentation scaler) or those that use different protocols.
+- The default polling interval can be adjusted in each device's controls, at the cost of extra network traffic.
   
 - **Configuration** (on the integration):
 
@@ -165,7 +166,7 @@ data:
 
 ### `kramer.store_preset`
 
-Stores the present setup (video routing, audio routing and mode) in a preset on the unit (where available).
+Stores the current setup (video routing, audio routing and mode) in a preset on the unit (where available).
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -207,17 +208,13 @@ Each of these has been physically tested and is defined within the integration t
 | VS-808XL | Matrix switcher |
 | VS-808YC | 8 x 8 matrix switching, AFV, breakaway, 16 presets, panel lock |
 | VS-812 | 8 x 1 input switching. |
-
-## Other features
-
-- The default polling interval can be adjusted in each device's options, at the cost of extra network traffic.
  
 ## Limitations 
 
 - The integration adds no features or functions that aren't already on the device. It follows a connected device's own limitations, as well as its own.
 - **One unit per entry.** Add the integration once per device. Daisy-chained units on one serial connection are not tested and so are not explicitly supported by this integration. It might work and the required "machine number" to enable this is available in the configuration, if you want to try.
-- **Presets** It is not possible to blank a preset, once added. This appears to be a limit in the design of all the firmwares I've tested. You *can* overwrite them.
-- **Unannounced configuration changes** Some settings changed through a unit's on-screen menu - rather than via a dedicated panel button - are not announced. This appears to vary from model to model. EG changing the front panel lock on the VS-162AV/RCA via its menu driven control is not announced, but changing the front panel lock on the VS-808YC - via its dedicated "panel lock" button - *is* announced. This integration refreshes all units' states every 60 seconds, regardless, so an unannounced change will still appear in Home Assistant. (Changes made via the integration in Home Assistant are not affected by this limitation and the unit responds to such changes immediately).
+- **Presets.** It is not possible to blank a preset, once added. This appears to be a limit in the design of all the firmwares I've tested. You *can* overwrite them.
+- **Unannounced configuration changes.** Some settings changed through a unit's on-screen menu - rather than via a dedicated panel button - are not announced. This appears to vary from model to model. Eg changing the front panel lock on the VS-162AV/RCA via its menu driven control is not announced, but changing the front panel lock on the VS-808YC - via its dedicated "panel lock" button - *is* announced. This integration refreshes all units' states every 60 seconds, regardless, so an unannounced change will still appear in Home Assistant. (Changes made via the integration in Home Assistant are not affected by this limitation and the unit responds to such changes immediately).
 
 ## Possible features for the future
 

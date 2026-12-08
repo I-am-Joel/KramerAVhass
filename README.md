@@ -1,6 +1,6 @@
 # Kramer AV for Home Assistant
 
-Control and monitor Kramer matrix switchers, presentation scalers and signal generators from Home Assistant, with
+Control and monitor Kramer matrix switchers, presentation scalers, digital video processors and signal generators from Home Assistant, with
 two-way control: changes made on the unit's front panel appear in Home
 Assistant and changes made in Home Assistant are reflected at
 the unit.
@@ -211,18 +211,20 @@ Recalls a stored setup. A full recall also sets the mode that was stored with it
 
 ## Tested models and features
 
-Each of these has been physically tested and defined within the integration to expose the most features possible.
+Each of these has been physically tested and is defined within the integration to expose the most features, to the best possible extent:
 
 | Model | Notes |
 | -- | -- |
-| SIS-4x4 | |
-| VP437XL | Presentation scaler |
+| SG-6005 | Signal generator |
+| SIS-4x4 | Matrix switcher |
+| SP-11D | Digital Video Processor |
+| VP-436 | Presentation scaler |
 | VP-729 | multi-format input switching, scaling, format conversion, aspect ratio control, image correction, Picture-In-Picture, panel lock |
 | VS-1202YC | 12 x 2 S-video matrix |
 | VS-162AV / VS-162AVRCA | 16 x 16 matrix switching, audio-follow-video and breakaway, 60 presets, panel lock (see limitations). Tested on the RCA version. |
 | VS-44HN | 4 x 4 HDMI matrix |
 | VS-5x4 | Protocol 2000 and 2-byte protocol |
-| VS-808XL | |
+| VS-808XL | Matrix switcher |
 | VS-808YC | 8 x 8 matrix switching, AFV, breakaway, 16 presets, panel lock |
 | VS-812 | 8 x 1 input switching. |
  

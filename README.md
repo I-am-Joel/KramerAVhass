@@ -164,7 +164,7 @@ data:
 
 ### `kramer.store_preset`
 
-Stores the current setup (video routing, audio routing and mode) in a preset on the unit (where available).
+Stores the current setup (video routing, audio routing and mode) in a preset on the device (where available).
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -172,7 +172,7 @@ Stores the current setup (video routing, audio routing and mode) in a preset on 
 | `audio_only` | no | `true` stores only the audio routes (models with separate audio). Default `false`. |
 | `confirm_overwrite` | no | Must be `true` to overwrite a filled preset. Default `false`. |
 
-A filled preset is refused unless `confirm_overwrite: true` is set. Presets on the unit can be overwritten but cannot be deleted.
+A filled preset is refused unless `confirm_overwrite: true` is set. Presets on the device can be overwritten but cannot be deleted.
 
 ### `kramer.recall_preset`
 
@@ -185,8 +185,8 @@ Recalls a stored setup. A full recall also sets the mode that was stored with it
 
 ### Notes
 
-- Names and descriptions set under Configure → Presets are held in Home Assistant. They are not stored on the unit.
-- Preset numbers match those called via the unit's front panel.
+- Names and descriptions set under Configure → Presets are held in Home Assistant. They are not stored on the device.
+- Preset numbers match those called via the device's front panel.
 
 ## Tested models
 

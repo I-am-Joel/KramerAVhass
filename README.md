@@ -28,8 +28,6 @@ Depending on the features your device supports, the integration creates one devi
 | In step | `binary_sensor` | One per output, on models with separate audio. On while that output's audio and video come from the same input. |
 | Read only sensors | `sensor`, `binary_sensor` | Numerous sensors are exposed. Depending on what can be read from the unit, these can include firmware version, routing summary, total number of stored presets and connection status. |
 
-All inputs and outputs can be renamed from defaults.
-
 ## How it connects
 
 Depending on the device, the integration uses Kramer's [Protocol 2000][p2000], [Protocol 3000][p3000], 2-byte, ASCII, video processor and signal generator protocols, over a single TCP connection. It was built to work via either serial (RS-232) or ethernet.

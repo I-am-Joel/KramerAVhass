@@ -267,9 +267,6 @@ MIT, as the original. The original copyright notice is kept in [LICENSE](LICENSE
 [p2000]: https://kramerav.com/downloads/protocols/protocol_2000_rev0_51.pdf
 [p3000]: https://k.kramerav.com/downloads/protocols/protocol_3000_3.0_master_user.pdf
 
-
-
-
 # KramerAV Matrix Panel Card
 
 <img width="1800" alt="The card displaying a Kramer VS-812 8 way switcher" src="https://github.com/user-attachments/assets/2898fd2f-47b4-4507-918a-464c645ef93d" />

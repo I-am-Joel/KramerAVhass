@@ -414,7 +414,8 @@ The card reads the integration's **Status** sensor and calls the integration's a
 - Press and hold any button on a touch screen to see its long name in the status window.
 - **Powered off.** When the device is powered off or not reachable by the integration, the card's lights and seven segment displays go dark and the window shows `OFFLINE`. The panel will light back up and show the latest routing once power and/or the connection is restored.
 
-<img width="814" alt="Mini Card" src="https://github.com/user-attachments/assets/b64f0e39-3c1d-4285-95da-1b2dff19340f" />
+<img width="407" alt="Mini Card" src="https://github.com/user-attachments/assets/b64f0e39-3c1d-4285-95da-1b2dff19340f" />
+
 - **Mini card.** Choose **Mini** under **Card type** for a card with a single drop-down that switches every output to the chosen input. It has a type-to-filter entry box and optional LCD and name rows.
 <img width="1010" alt="Define up to six of your own custom buttons" src="https://github.com/user-attachments/assets/d875dd4d-0fab-478b-b283-6bfb9c39120f" />
 

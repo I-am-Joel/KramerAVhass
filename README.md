@@ -413,6 +413,8 @@ The card reads the integration's **Status** sensor and calls the integration's a
 - **LOCK** locks the virtual panel of the specific display on which it is pressed. This status is held in that browser and survives a reload. This means that a wall panel can be protected from accidental button presses. It does not alter the unit's own front panel lock or other instances of the dashboard card. Hold the button for three seconds to lock or unlock. A normal tap only shows `HOLD FOR 3 SECONDS TO LOCK`, so an accidental touch cannot un/lock the panel. The window then shows `PANEL LOCKED` or `PANEL UNLOCKED`.
 - Press and hold any button on a touch screen to see its long name in the status window.
 - **Powered off.** When the device is powered off or not reachable by the integration, the card's lights and seven segment displays go dark and the window shows `OFFLINE`. The panel will light back up and show the latest routing once power and/or the connection is restored.
+
+<img width="814" alt="Mini Card" src="https://github.com/user-attachments/assets/b64f0e39-3c1d-4285-95da-1b2dff19340f" />
 - **Mini card.** Choose **Mini** under **Card type** for a card with a single drop-down that switches every output to the chosen input. It has a type-to-filter entry box and optional LCD and name rows.
 <img width="1010" alt="Define up to six of your own custom buttons" src="https://github.com/user-attachments/assets/d875dd4d-0fab-478b-b283-6bfb9c39120f" />
 

@@ -34,7 +34,7 @@ async def test_edid_entities(hass: HomeAssistant) -> None:
     try:
         await ready(hass, entry)
         assert hass.states.get(eid(hass, entry, "sensor", "edid_1")).state == "Input 1 1920x1080 @ 60 Hz"
-        assert hass.states.get(eid(hass, entry, "sensor", "edid_1")).name.endswith("Input 001 EDID")
+        assert hass.states.get(eid(hass, entry, "sensor", "edid_1")).name.endswith("EDID: In 001")
         assert hass.states.get(eid(hass, entry, "sensor", "display_edid_4")).state == "No display"
         assert hass.states.get(eid(hass, entry, "sensor", "display_edid_2")).state == "Display 2 1920x1080 @ 60 Hz"
         select = hass.states.get(eid(hass, entry, "select", "edid_profile_2"))

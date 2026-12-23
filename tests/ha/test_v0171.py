@@ -25,6 +25,7 @@ from custom_components.kramer.models import (
 from ..sp11d_sim import Sp11dSim
 from ..vp436_sim import Vp436Sim
 from .sim import Sim
+from .guard import guard_is_on, unguard
 from .test_v016 import choose, ent, finish
 from .test_v016 import setup as matrix_setup
 from .test_v0170 import sp_done, sp_ent, sp_setup
@@ -268,7 +269,7 @@ async def test_vp436_keys_and_volume(hass: HomeAssistant) -> None:
 
 
 async def test_vp436_reboot_and_factory_reset(hass: HomeAssistant) -> None:
-    """Reboot sends power 2; the factory reset needs two presses and then restores the defaults."""
+    """Reboot sends power 2; the factory reset needs the guard and then restores the defaults."""
     sim = Vp436Sim()
     with (
         patch("custom_components.kramer.vp436_protocol.REBOOT_SETTLE_SECONDS", 0.1),
@@ -285,14 +286,14 @@ async def test_vp436_reboot_and_factory_reset(hass: HomeAssistant) -> None:
         await hass.async_block_till_done()
         assert await entry.runtime_data.client.async_wait_ready(10)
         sim.state["brightness"] = 99
-        with pytest.raises(HomeAssistantError) as warning:
-            await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
-        assert str(warning.value) == (
-            "This will restore every setting on the device to its factory default. This cannot be undone. "
-            "Are you sure? Press the button again within 10 seconds to confirm."
-        )
+        assert hass.states.get(eid).state == "unavailable"  # guarded
         assert sim.state["brightness"] == 99
+        await unguard(hass, entry)
+        assert hass.states.get(eid).attributes["effect"] == (
+            "Will restore every setting on the device to its factory default. This cannot be undone."
+        )
         await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
+        assert not guard_is_on(hass, entry)
         assert "Y 3 23 1" in sim.log
         await wait_for(lambda: hass.states.get(vp_ent(hass, entry, "number", "brightness")).state != "99")
         assert sim.state["brightness"] != 99
@@ -409,7 +410,7 @@ async def test_sp11d_busy_sensor_and_recovery(hass: HomeAssistant) -> None:
     client._busy_interval = 0.2
     sensor = sp_ent(hass, entry, "binary_sensor", "front_panel_busy")
     assert hass.states.get(sensor).state == "off"
-    assert hass.states.get(sensor).name == "Processor Front panel busy (indicated by a flashing button)"
+    assert hass.states.get(sensor).name == "Processor Front panel: busy (indicated by a flashing button)"
     sim.busy = True
     client.async_request_refresh()
     await wait_for(lambda: hass.states.get(sensor).state == "on")
@@ -426,26 +427,28 @@ async def test_sp11d_last_store_sensor(hass: HomeAssistant) -> None:
     sensor = sp_ent(hass, entry, "sensor", "last_stored_preset")
     assert hass.states.get(sensor).state == "unknown"
     store = sp_ent(hass, entry, "button", "store_preset_16")
-    with pytest.raises(HomeAssistantError):
-        await hass.services.async_call("button", "press", {"entity_id": store}, blocking=True)
-    assert hass.states.get(sensor).state == "unknown"  # a first press records nothing
+    await hass.services.async_call("button", "press", {"entity_id": store}, blocking=True)  # guard off: skipped
+    assert hass.states.get(sensor).state == "unknown"  # nothing recorded
+    await unguard(hass, entry)
     await hass.services.async_call("button", "press", {"entity_id": store}, blocking=True)
     assert hass.states.get(sensor).state == "Preset 16"
     assert hass.states.get(sensor).attributes["time"] is not None
-    assert hass.states.get(sensor).name == "Processor Double pressed preset (last recorded action)"
+    assert hass.states.get(sensor).name == "Processor Preset: last stored"
     await sp_done(hass, entry, sim)
 
 
 async def test_sp11d_button_names_and_armed(hass: HomeAssistant) -> None:
-    """The buttons are named for what they do and show whether they are armed."""
+    """The buttons are named for what they do and show whether the guard is on."""
     sim = Sp11dSim()
     entry = await sp_setup(hass, sim)
     store = sp_ent(hass, entry, "button", "store_preset_3")
-    assert hass.states.get(store).name == "Processor Double press to store to preset 3"
-    assert hass.states.get(store).attributes["armed"] is False
+    assert hass.states.get(store).name == "Processor Guarded: store to preset 3"
+    assert hass.states.get(store).state == "unavailable"  # guarded: available only while the guard is on
+    await unguard(hass, entry)
+    assert hass.states.get(store).attributes["armed"] is True
     registry = er.async_get(hass)
     reset = registry.async_get(sp_ent(hass, entry, "button", "reset_defaults"))
-    assert reset.original_name == "Double press to reset all defaults"
+    assert reset.original_name == "Guarded: reset all defaults"
     await sp_done(hass, entry, sim)
 
 

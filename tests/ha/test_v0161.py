@@ -124,4 +124,6 @@ async def test_reconfigure_own_name_and_address_allowed(hass: HomeAssistant) -> 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"model": "vs-5x4"})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], details("Mine", port))
     assert result["type"] == "abort" and result["reason"] == "reconfigure_successful", result
+    await hass.async_block_till_done()
+    await hass.config_entries.async_unload(entry.entry_id)
     await sim.stop()

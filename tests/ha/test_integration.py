@@ -49,9 +49,7 @@ async def setup(hass: HomeAssistant, sim: Sim, **kw):
 
 def device_id(hass, entry) -> str:
     """Device id."""
-    return (
-        dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)}).id
-    )
+    return dr.async_get(hass).async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id).id
 
 
 def state_of(hass, entry, domain: str, key: str):
@@ -644,8 +642,8 @@ async def test_video_and_audio_entities(hass: HomeAssistant) -> None:
     audio = state_of(hass, entry, "select", "audio_output_1")
     step = state_of(hass, entry, "binary_sensor", "in_step_1")
     assert (
-        video.name == "Test Matrix Output 001 Video"
-        and audio.name == "Test Matrix Output 001 Audio"
+        video.name == "Test Matrix Route: Out 001 Video"
+        and audio.name == "Test Matrix Route: Out 001 Audio"
     )
     assert video.state == "Input 001 Video" and audio.state == "Input 001 Audio"
     assert (
@@ -854,7 +852,7 @@ async def test_vs812_has_no_audio_entities_or_suffixes(hass: HomeAssistant) -> N
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     video = state_of(hass, entry, "select", "output_1")
-    assert video.name == "Lounge Output 001" and video.state == "Input 001"
+    assert video.name == "Lounge Route: Out 001" and video.state == "Input 001"
     reg = er.async_get(hass)
     keys = {
         e.unique_id.removeprefix(f"{entry.entry_id}_")
@@ -885,7 +883,7 @@ async def test_unit_that_does_not_report_audio_is_still_usable(
         reg.async_get_entity_id("binary_sensor", DOMAIN, f"{entry.entry_id}_in_step_1")
         is None
     )
-    assert state_of(hass, entry, "select", "output_1").name == "Test Matrix Output 001"
+    assert state_of(hass, entry, "select", "output_1").name == "Test Matrix Route: Out 001"
     await hass.config_entries.async_unload(entry.entry_id)
     await sim.stop()
 
@@ -1244,11 +1242,11 @@ async def test_audio_output_names(hass: HomeAssistant) -> None:
         .endswith("Cinema")
     )
     assert (
-        "Output 002 Audio"
+        "Route: Out 002 Audio"
         in state_of(hass, entry, "select", "audio_output_2").attributes["friendly_name"]
     )
     assert (
-        "Output 001 Video"
+        "Route: Out 001 Video"
         in state_of(hass, entry, "select", "output_1").attributes["friendly_name"]
     )
     a = state_of(hass, entry, "sensor", "status").attributes

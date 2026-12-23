@@ -13,7 +13,8 @@ from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import callback
 
 from .const import TYPE_SCALING_SWITCHER
-from .entity import KramerConfigEntry, KramerEntity
+from .entity import GuardedButton, KramerConfigEntry, KramerEntity
+from .names import VP729_NAMES, VP729_RULES, tidy
 from .vp729_defs import (
     CONTROLS,
     KIND_BUTTON,
@@ -44,7 +45,7 @@ class Vp729Entity(KramerEntity):
         """Initialise from a control definition."""
         super().__init__(entry, control.key)
         self._control = control
-        self._attr_name = control.name
+        self._attr_name = tidy(VP729_NAMES, control.name, VP729_RULES)
         if control.icon:
             self._attr_icon = control.icon
         if control.diagnostic:
@@ -166,7 +167,7 @@ class Vp729Button(KramerEntity, ButtonEntity):
     ) -> None:
         """Initialise."""
         super().__init__(entry, key)
-        self._attr_name = name
+        self._attr_name = tidy(VP729_NAMES, name, VP729_RULES)
         if icon:
             self._attr_icon = icon
         self._fn = fn
@@ -189,6 +190,37 @@ class Vp729Button(KramerEntity, ButtonEntity):
         await self._call(
             self._client.async_press(
                 self._fn, self._value, settle=self._settle, timeout=self._timeout, busy=self._profile
+            )
+        )
+
+
+class Vp729SaveProfileButton(GuardedButton):
+    """Stores the unit's present settings in one of its profiles, replacing what was there. Guarded."""
+
+    _attr_icon = "mdi:content-save"
+
+    def __init__(self, entry: KramerConfigEntry, slot: int) -> None:
+        """Initialise."""
+        super().__init__(entry, f"save_profile_{slot + 1}")
+        self._slot = slot
+        self._attr_name = tidy(VP729_NAMES, f"Save profile {slot + 1}", VP729_RULES)
+        self._effect = (
+            f"Will overwrite stored profile {slot + 1} with the device's current settings. This cannot be undone."
+        )
+
+    @property
+    def available(self) -> bool:
+        """Greyed out while the unit is busy or in standby, as well as while the guard is off."""
+        return super().available and not self._client.busy and not self._client.standby
+
+    async def _act(self) -> None:
+        await self._call(
+            self._client.async_press(
+                PROFILE_SAVE_FN,
+                self._slot,
+                settle=PROFILE_SAVE_SETTLE_SECONDS,
+                timeout=PROFILE_SAVE_TIMEOUT,
+                busy=True,
             )
         )
 
@@ -288,19 +320,7 @@ def build(entry: KramerConfigEntry, kind: str) -> list[KramerEntity]:
         ]
         entities += [Vp729Button(entry, key, name, 48, value, icon) for key, name, value, icon in VOLUME_BUTTONS]
         for slot in range(PROFILE_COUNT):
-            entities.append(
-                Vp729Button(
-                    entry,
-                    f"save_profile_{slot + 1}",
-                    f"Save profile {slot + 1}",
-                    PROFILE_SAVE_FN,
-                    slot,
-                    "mdi:content-save",
-                    settle=PROFILE_SAVE_SETTLE_SECONDS,
-                    timeout=PROFILE_SAVE_TIMEOUT,
-                    profile=True,
-                )
-            )
+            entities.append(Vp729SaveProfileButton(entry, slot))
             entities.append(
                 Vp729Button(
                     entry,

@@ -429,6 +429,9 @@ def test_services_have_no_device_filter_on_their_targets() -> None:
     assert set(services) == {
         "set_route",
         "store_preset",
+        "store_sp11d_preset",
+        "save_vp729_profile",
+        "restart_device",
         "recall_preset",
         "set_audio_level",
         "set_routing_mode",
@@ -446,4 +449,4 @@ def test_services_have_no_device_filter_on_their_targets() -> None:
         selector.TargetSelector.CONFIG_SCHEMA(target)
     manifest = json.loads((folder / "manifest.json").read_text())
     assert manifest["categories"] == ["media_entertainment"]
-    assert manifest["version"].startswith(("0.17.", "0.18.", "0.19.", "0.20."))
+    assert manifest["version"].startswith(("0.17.", "0.18.", "0.19.", "0.20.", "0.21."))

@@ -7,13 +7,13 @@ import asyncio
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.kramer.const import DOMAIN
 
 from ..vs44hn_sim import Vs44hnSim
+from .guard import guard_is_on, unguard
 
 pytestmark = pytest.mark.allow_hosts(["127.0.0.1"])
 
@@ -57,8 +57,8 @@ async def test_vs44hn_entities(hass: HomeAssistant) -> None:
         assert hass.states.get(eid(hass, entry, "sensor", "status")).state == "online"
         assert hass.states.get(eid(hass, entry, "binary_sensor", "signal_1")).state == "on"
         assert hass.states.get(eid(hass, entry, "binary_sensor", "display_2")).state == "off"
-        assert hass.states.get(eid(hass, entry, "binary_sensor", "signal_1")).name.endswith("Input 001 signal")
-        assert hass.states.get(eid(hass, entry, "binary_sensor", "display_1")).name.endswith("Output 001 display connected")
+        assert hass.states.get(eid(hass, entry, "binary_sensor", "signal_1")).name.endswith("Source: In 001 present")
+        assert hass.states.get(eid(hass, entry, "binary_sensor", "display_1")).name.endswith("Display: Out 001 connected")
         assert hass.states.get(eid(hass, entry, "button", "identify")) is not None
         registry = er.async_get(hass)
         for key in ("restart", "factory_reset"):
@@ -85,7 +85,7 @@ async def test_identify_button_sends_idv(hass: HomeAssistant) -> None:
 
 
 async def test_reset_buttons_need_two_presses(hass: HomeAssistant) -> None:
-    """The first press of Restart only warns; nothing is sent until the second."""
+    """Restart does nothing while the guard is off; with it on, one press restarts and the guard goes off."""
     sim = Vs44hnSim()
     entry = await setup(hass, sim)
     try:
@@ -94,9 +94,14 @@ async def test_reset_buttons_need_two_presses(hass: HomeAssistant) -> None:
         registry.async_update_entity(entity, disabled_by=None)
         await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
-        with pytest.raises(HomeAssistantError, match="Press the button again"):
-            await hass.services.async_call("button", "press", {"entity_id": entity}, blocking=True)
+        assert hass.states.get(entity).state == "unavailable"
+        await hass.services.async_call("button", "press", {"entity_id": entity}, blocking=True)  # skipped
         assert "#RESET" not in sim.log
+        await unguard(hass, entry)
+        assert hass.states.get(entity).attributes["effect"].startswith("Will restart the device.")
+        await hass.services.async_call("button", "press", {"entity_id": entity}, blocking=True)
+        assert any(line.startswith("#RESET") for line in sim.log)
+        assert not guard_is_on(hass, entry)
     finally:
         await hass.config_entries.async_unload(entry.entry_id)
         await sim.stop()

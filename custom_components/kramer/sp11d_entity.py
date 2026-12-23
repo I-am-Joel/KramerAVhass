@@ -13,7 +13,8 @@ from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import CONF_FORCE_LOCK
-from .entity import KramerConfigEntry, KramerEntity, DoublePressButton
+from .entity import GuardedButton, KramerConfigEntry, KramerEntity
+from .names import SP11D_NAMES, tidy
 from .sp11d_defs import (
     CONTROLS,
     PRESET_COUNT,
@@ -24,13 +25,9 @@ from .sp11d_defs import (
 )
 from .vp729_defs import KIND_NUMBER, KIND_SELECT, KIND_SENSOR, KIND_SWITCH
 
-RESET_WARNING = (
-    "This action will reset every parameter on the device and clears all stored presets. "
-    "This cannot be undone. Are you sure?"
-)
-STORE_WARNING = (
-    "This will overwrite whatever is stored in preset {preset} with the device's current settings. "
-    "This cannot be undone. Are you sure?"
+RESET_EFFECT = "Will reset every parameter on the device and clear all stored presets. This cannot be undone."
+STORE_EFFECT = (
+    "Will overwrite whatever is stored in preset {preset} with the device's current settings. This cannot be undone."
 )
 PANEL_LOCK_FORCED_REASON = 'Unavailable because "Panel lock (forced)" is on. Turn that off first.'
 
@@ -42,7 +39,7 @@ class Sp11dEntity(KramerEntity):
         """Initialise from a control definition."""
         super().__init__(entry, control.key)
         self._control = control
-        self._attr_name = control.name
+        self._attr_name = tidy(SP11D_NAMES, control.name)
         if control.icon:
             self._attr_icon = control.icon
         if control.diagnostic:
@@ -180,7 +177,7 @@ class Sp11dStepButton(KramerEntity, ButtonEntity):
     def __init__(self, entry: KramerConfigEntry, key: str, name: str, fn: int, change: int) -> None:
         """Initialise."""
         super().__init__(entry, key)
-        self._attr_name = name
+        self._attr_name = tidy(SP11D_NAMES, name)
         self._attr_icon = "mdi:plus-box" if change > 0 else "mdi:minus-box"
         self._fn = fn
         self._change = change
@@ -202,7 +199,7 @@ class Sp11dStepButton(KramerEntity, ButtonEntity):
         await self._call(self._client.async_set(self._fn, wanted))
 
 
-class Sp11dStoreButton(DoublePressButton):
+class Sp11dStoreButton(GuardedButton):
     """Stores the present settings in one chosen preset, as STORE, the preset number, STORE does on the front panel."""
 
     _attr_icon = "mdi:content-save"
@@ -210,21 +207,21 @@ class Sp11dStoreButton(DoublePressButton):
     def __init__(self, entry: KramerConfigEntry, preset: int) -> None:
         """Initialise."""
         super().__init__(entry, f"store_preset_{preset}")
-        self._attr_name = f"Double press to store to preset {preset}"
+        self._attr_name = f"Guarded: store to preset {preset}"
         self._preset = preset
-        self._warning = STORE_WARNING.format(preset=preset)
+        self._effect = STORE_EFFECT.format(preset=preset)
 
     async def _act(self) -> None:
         await self._call(self._client.async_store(self._preset))
 
 
-class Sp11dResetButton(DoublePressButton):
+class Sp11dResetButton(GuardedButton):
     """Resets every parameter in every preset to 0. Disabled until switched on."""
 
-    _attr_name = "Double press to reset all defaults"
+    _attr_name = "Guarded: reset all defaults"
     _attr_icon = "mdi:restore-alert"
     _attr_entity_registry_enabled_default = False
-    _warning = RESET_WARNING
+    _effect = RESET_EFFECT
 
     def __init__(self, entry: KramerConfigEntry) -> None:
         """Initialise."""
@@ -237,7 +234,7 @@ class Sp11dResetButton(DoublePressButton):
 class Sp11dLastStoreSensor(KramerEntity, SensorEntity):
     """The preset the device last acknowledged storing to (since Home Assistant started), with the time."""
 
-    _attr_name = "Double pressed preset (last recorded action)"
+    _attr_name = "Preset: last stored"
     _attr_icon = "mdi:content-save-check"
 
     def __init__(self, entry: KramerConfigEntry) -> None:

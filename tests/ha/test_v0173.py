@@ -34,13 +34,13 @@ def test_manifest_loads_after_the_frontend_and_http() -> None:
     """The card is added through the frontend and the web server, so they load first."""
     manifest = json.loads((FOLDER / "manifest.json").read_text())
     assert manifest["after_dependencies"] == ["frontend", "http"]
-    assert manifest["version"] == "0.20.1"
+    assert manifest["version"] == "0.21.0"
 
 
 def test_the_card_file_is_the_one_that_comes_with_the_integration() -> None:
     """The bundled card is a single file that defines its card once, and carries its font licences."""
     text = (FOLDER / "www" / card.CARD_FILE).read_text()
-    assert 'CARD_VERSION = "0.1.7"' in text
+    assert 'CARD_VERSION = "0.2.0"' in text
     assert "if (!customElements.get(CARD_TYPE))" in text  # a second copy (from HACS) does no harm
     assert "https://" not in text  # nothing is fetched from outside
     assert (FOLDER / "www" / "FONT-LICENCES.md").exists()
@@ -49,13 +49,13 @@ def test_the_card_file_is_the_one_that_comes_with_the_integration() -> None:
 async def test_the_card_is_served_once_and_added_to_the_pages(hass: HomeAssistant, hass_client) -> None:
     """The one file is served, the frontend is told to load it, and doing it again changes nothing."""
     assert await async_setup_component(hass, "http", {})
-    client = await hass_client()
     added: list[str] = []
     with patch("custom_components.kramer.card.add_extra_js_url", lambda _hass, url: added.append(url)):
         await card.async_register_card(hass)
         await card.async_register_card(hass)
+    client = await hass_client()  # the test client freezes the web server's routes, so it comes after
     assert len(added) == 1
-    assert added[0].startswith(f"/{DOMAIN}/{card.CARD_FILE}?v=0.20.")
+    assert added[0].startswith(f"/{DOMAIN}/{card.CARD_FILE}?v=0.21.")
     response = await client.get(card.CARD_URL)
     assert response.status == 200
     assert (await response.read()) == card.CARD_PATH.read_bytes()
@@ -75,7 +75,6 @@ async def test_no_web_server_is_not_an_error(hass: HomeAssistant) -> None:
 async def test_a_missing_frontend_is_logged_not_fatal(hass: HomeAssistant, hass_client, caplog) -> None:
     """If the frontend is not there to take the address, a warning is logged and setup goes on."""
     assert await async_setup_component(hass, "http", {})
-    await hass_client()
     with patch("custom_components.kramer.card.add_extra_js_url", side_effect=KeyError("frontend_extra_module_url")):
         await card.async_register_card(hass)
     assert "dashboard card could not be added" in caplog.text
@@ -89,7 +88,6 @@ async def test_setting_up_an_entry_registers_the_card(hass: HomeAssistant, hass_
     from .test_v016 import setup as matrix_setup  # noqa: PLC0415
 
     assert await async_setup_component(hass, "http", {})
-    await hass_client()
     added: list[str] = []
     sim = Sim()
     with patch("custom_components.kramer.card.add_extra_js_url", lambda _hass, url: added.append(url)):

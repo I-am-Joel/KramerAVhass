@@ -14,16 +14,21 @@ from homeassistant.helpers import entity_registry as er
 
 from . import edid_actions
 from .const import DOMAIN, SOURCE_OFF
-from .entity import KramerConfigEntry, KramerData, base_output_name
-from .p3000_entity import is_3000
+from .entity import KramerConfigEntry, KramerData, Sp11dData, Vp729Data, base_output_name
+from .p3000_entity import RESTART_EFFECT, is_3000
 from .presets import resolve_slot
 from .protocol import MODE_AFV, MODE_BREAKAWAY, KramerError
+from .sp11d_defs import PRESET_COUNT
+from .vp729_defs import PROFILE_COUNT, PROFILE_SAVE_FN, PROFILE_SAVE_SETTLE_SECONDS, PROFILE_SAVE_TIMEOUT
 
 SERVICE_SET_ROUTE = "set_route"
 SERVICE_STORE_PRESET = "store_preset"
 SERVICE_RECALL_PRESET = "recall_preset"
 SERVICE_SET_ROUTING_MODE = "set_routing_mode"
 SERVICE_SET_AUDIO_LEVEL = "set_audio_level"
+SERVICE_STORE_SP11D_PRESET = "store_sp11d_preset"
+SERVICE_SAVE_VP729_PROFILE = "save_vp729_profile"
+SERVICE_RESTART_DEVICE = "restart_device"
 
 ATTR_INPUT = "input"
 ATTR_OUTPUTS = "outputs"
@@ -31,6 +36,8 @@ ATTR_LAYER = "layer"
 ATTR_SLOT = "preset"
 ATTR_AUDIO_ONLY = "audio_only"
 ATTR_CONFIRM_OVERWRITE = "confirm_overwrite"
+ATTR_CONFIRM = "confirm"
+ATTR_PROFILE = "profile"
 
 ATTR_MODE = "mode"
 
@@ -76,6 +83,22 @@ _STORE_SCHEMA = vol.Schema(
     }
 ).extend(cv.TARGET_SERVICE_FIELDS)
 
+_STORE_SP11D_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_SLOT): vol.All(vol.Coerce(int), vol.Range(min=1, max=PRESET_COUNT)),
+        vol.Optional(ATTR_CONFIRM_OVERWRITE, default=False): cv.boolean,
+    }
+).extend(cv.TARGET_SERVICE_FIELDS)
+
+_SAVE_VP729_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_PROFILE): vol.All(vol.Coerce(int), vol.Range(min=1, max=PROFILE_COUNT)),
+        vol.Optional(ATTR_CONFIRM_OVERWRITE, default=False): cv.boolean,
+    }
+).extend(cv.TARGET_SERVICE_FIELDS)
+
+_RESTART_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIRM, default=False): cv.boolean}).extend(cv.TARGET_SERVICE_FIELDS)
+
 _RECALL_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_SLOT): cv.string,
@@ -106,8 +129,13 @@ _COPY_EDID_SCHEMA = vol.Schema({vol.Required(ATTR_OUTPUT): _PORT, vol.Required(A
 _RESET_EDID_SCHEMA = vol.Schema({vol.Required(ATTR_INPUT): _PORT}).extend(cv.TARGET_SERVICE_FIELDS)
 
 
-def _target_entries(hass: HomeAssistant, call: ServiceCall) -> list[KramerConfigEntry]:
-    """Return the loaded Kramer entries named by the call's target."""
+def _target_entries(
+    hass: HomeAssistant,
+    call: ServiceCall,
+    kind: type | None = None,
+    missing: str = "is not a switcher, so it has no routes to set",
+) -> list[KramerConfigEntry]:
+    """Return the loaded Kramer entries named by the call's target (of one kind of device, if ``kind`` is given)."""
     device_ids: set[str] = set(cv.ensure_list(call.data.get("device_id") or []))
     ent_reg = er.async_get(hass)
     for entity_id in cv.ensure_list(call.data.get("entity_id") or []):
@@ -127,8 +155,8 @@ def _target_entries(hass: HomeAssistant, call: ServiceCall) -> list[KramerConfig
                 continue
             if entry.state is not ConfigEntryState.LOADED:
                 raise ServiceValidationError(f"{entry.title} is not loaded")
-            if not isinstance(entry.runtime_data, KramerData):
-                raise ServiceValidationError(f"{entry.title} is not a switcher, so it has no routes to set")
+            if not isinstance(entry.runtime_data, kind or KramerData):
+                raise ServiceValidationError(f"{entry.title} {missing}")
             entries.append(entry)
     if not entries:
         raise ServiceValidationError("Choose a Kramer switcher as the target of this action")
@@ -282,6 +310,58 @@ async def _handle_store_preset(hass: HomeAssistant, call: ServiceCall) -> None:
         await _run(data.client.async_store_preset(slot, audio_only))
 
 
+def _refuse(effect: str, option: str) -> ServiceValidationError:
+    """Say nothing was changed, what the action would do, and which option confirms it."""
+    return ServiceValidationError(f"Nothing was changed. This action will {effect}. Set {option} to go ahead.")
+
+
+async def _handle_store_sp11d_preset(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Store the SP-11D's present settings in a preset (always overwrites, so it must be confirmed)."""
+    entries = _target_entries(hass, call, Sp11dData, "is not an SP-11D, so it has no presets to store")
+    preset = call.data[ATTR_SLOT]
+    if not call.data[ATTR_CONFIRM_OVERWRITE]:
+        raise _refuse(
+            f"overwrite whatever is stored in preset {preset} with the device's current settings", "Confirm overwrite"
+        )
+    for entry in entries:
+        await _run(entry.runtime_data.client.async_store(preset))
+
+
+async def _handle_save_vp729_profile(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Store the VP-729's present settings in one of its profiles (always overwrites, so it must be confirmed)."""
+    entries = _target_entries(hass, call, Vp729Data, "is not a VP-729, so it has no profiles to save")
+    profile = call.data[ATTR_PROFILE]
+    if not call.data[ATTR_CONFIRM_OVERWRITE]:
+        raise _refuse(
+            f"overwrite stored profile {profile} with the device's current settings", "Confirm overwrite"
+        )
+    for entry in entries:
+        client = entry.runtime_data.client
+        if client.busy or client.standby:
+            raise ServiceValidationError(f"{entry.title} is busy or in standby, so it cannot save a profile now")
+        await _run(
+            client.async_press(
+                PROFILE_SAVE_FN,
+                profile - 1,
+                settle=PROFILE_SAVE_SETTLE_SECONDS,
+                timeout=PROFILE_SAVE_TIMEOUT,
+                busy=True,
+            )
+        )
+
+
+async def _handle_restart_device(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Restart a Protocol 3000 matrix (routes, presets, the front panel lock and EDIDs are kept)."""
+    entries = _target_entries(hass, call)
+    for entry in entries:
+        if not is_3000(entry.runtime_data):
+            raise ServiceValidationError(f"{entry.title} is not a Protocol 3000 matrix, so it cannot be restarted here")
+    if not call.data[ATTR_CONFIRM]:
+        raise _refuse(RESTART_EFFECT.removeprefix("Will ").rstrip("."), "Confirm")
+    for entry in entries:
+        await _run(entry.runtime_data.client.async_restart())
+
+
 async def _handle_recall_preset(hass: HomeAssistant, call: ServiceCall) -> None:
     """Recall a stored setup."""
     for entry in _target_entries(hass, call):
@@ -337,6 +417,15 @@ def async_register_services(hass: HomeAssistant) -> None:
     async def store_preset(call: ServiceCall) -> None:
         await _handle_store_preset(hass, call)
 
+    async def store_sp11d_preset(call: ServiceCall) -> None:
+        await _handle_store_sp11d_preset(hass, call)
+
+    async def save_vp729_profile(call: ServiceCall) -> None:
+        await _handle_save_vp729_profile(hass, call)
+
+    async def restart_device(call: ServiceCall) -> None:
+        await _handle_restart_device(hass, call)
+
     async def recall_preset(call: ServiceCall) -> None:
         await _handle_recall_preset(hass, call)
 
@@ -380,3 +469,10 @@ def async_register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_SET_AUDIO_LEVEL, set_audio_level, schema=_AUDIO_LEVEL_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_STORE_PRESET, store_preset, schema=_STORE_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_RECALL_PRESET, recall_preset, schema=_RECALL_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_STORE_SP11D_PRESET, store_sp11d_preset, schema=_STORE_SP11D_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_SAVE_VP729_PROFILE, save_vp729_profile, schema=_SAVE_VP729_SCHEMA
+    )
+    hass.services.async_register(DOMAIN, SERVICE_RESTART_DEVICE, restart_device, schema=_RESTART_SCHEMA)

@@ -27,6 +27,7 @@ from .entity import (
 )
 from .edid_entity import KramerEdidProfileSelect
 from .edid_store import async_get_store
+from .names import short
 from .p3000_entity import is_3000
 from .protocol import MODE_AFV, MODE_BREAKAWAY
 from .sg6005_entity import build as sg6005_build
@@ -124,7 +125,7 @@ class _OutputLayerSelect(KramerEntity, SelectEntity):
         """Initialise."""
         super().__init__(entry, key)
         self._output = output
-        self._attr_name = name
+        self._attr_name = f"Route: {short(name)}"
 
     @property
     def icon(self) -> str | None:

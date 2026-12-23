@@ -187,3 +187,46 @@ reset_input_edid:
           min: 1
           max: 16
           mode: box
+
+store_sp11d_preset:
+  target: {}
+  fields:
+    preset:
+      required: true
+      example: 3
+      selector:
+        number:
+          min: 1
+          max: 16
+          mode: box
+    confirm_overwrite:
+      required: false
+      default: false
+      selector:
+        boolean:
+
+save_vp729_profile:
+  target: {}
+  fields:
+    profile:
+      required: true
+      example: 2
+      selector:
+        number:
+          min: 1
+          max: 8
+          mode: box
+    confirm_overwrite:
+      required: false
+      default: false
+      selector:
+        boolean:
+
+restart_device:
+  target: {}
+  fields:
+    confirm:
+      required: false
+      default: false
+      selector:
+        boolean:

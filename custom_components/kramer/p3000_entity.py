@@ -5,27 +5,21 @@ from __future__ import annotations
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.button import ButtonEntity
 
-from .entity import DoublePressButton, KramerConfigEntry, KramerData, KramerEntity, base_output_name
+from .entity import GuardedButton, KramerConfigEntry, KramerData, KramerEntity, base_output_name
+from .names import short
 from .protocol3000 import Kramer3000Client
 
-RESTART_WARNING = (
-    "The device will restart. Routes, presets, the front panel lock and EDIDs are kept, "
+RESTART_EFFECT = (
+    "Will restart the device. Routes, presets, the front panel lock and EDIDs are kept, "
     "and the connection drops for a few seconds."
 )
 IDENTIFY_DESCRIPTION = (
     "Lights every button and indicator on the unit's front panel for a couple of seconds, then returns it to its "
     "previous state, so you can tell it apart from similar units. Changes nothing."
 )
-RESTART_DESCRIPTION = (
-    "Restarts the unit. Routes, presets, the front panel lock and EDIDs are kept. The connection drops for a few seconds."
-)
-FACTORY_RESET_DESCRIPTION = (
-    "Erases all presets, sets every output to the input with the same number, and restores the default EDID on every "
-    "input. The IP address and front panel lock are kept."
-)
-FACTORY_RESET_WARNING = (
-    "This erases all presets, sets every output to the input with the same number and restores the default EDID "
-    "on every input. The IP address and front panel lock are kept. This cannot be undone. Are you sure?"
+FACTORY_RESET_EFFECT = (
+    "Will erase all presets, set every output to the input with the same number and restore the default EDID "
+    "on every input. The IP address and front panel lock are kept. This cannot be undone."
 )
 
 
@@ -41,7 +35,7 @@ class KramerSignalSensor(KramerEntity, BinarySensorEntity):
         """Initialise."""
         super().__init__(entry, f"signal_{number}")
         self._number = number
-        self._attr_name = f"{name} signal"
+        self._attr_name = f"Source: {short(name)} present"
 
     @property
     def available(self) -> bool:
@@ -61,7 +55,7 @@ class KramerDisplaySensor(KramerEntity, BinarySensorEntity):
         """Initialise."""
         super().__init__(entry, f"display_{number}")
         self._number = number
-        self._attr_name = f"{base_output_name(name)} display connected"
+        self._attr_name = f"Display: {short(base_output_name(name))} connected"
 
     @property
     def available(self) -> bool:
@@ -77,7 +71,7 @@ class KramerDisplaySensor(KramerEntity, BinarySensorEntity):
 class KramerReadEdidsButton(KramerEntity, ButtonEntity):
     """Reads every input and display EDID from the unit again. Changes nothing on the unit."""
 
-    _attr_name = "Read EDIDs"
+    _attr_name = "EDID: read all"
     _attr_icon = "mdi:television-guide"
 
     def __init__(self, entry: KramerConfigEntry) -> None:
@@ -92,7 +86,7 @@ class KramerReadEdidsButton(KramerEntity, ButtonEntity):
 class KramerIdentifyButton(KramerEntity, ButtonEntity):
     """Lights every button and indicator on the front panel for a couple of seconds."""
 
-    _attr_name = "Identify unit"
+    _attr_name = "Device: identify"
     _attr_icon = "mdi:flashlight"
 
     def __init__(self, entry: KramerConfigEntry) -> None:
@@ -109,43 +103,33 @@ class KramerIdentifyButton(KramerEntity, ButtonEntity):
         await self._call(self._client.async_identify())
 
 
-class KramerRestartButton(DoublePressButton):
-    """Restarts the device. Disabled until switched on; needs two presses."""
+class KramerRestartButton(GuardedButton):
+    """Restarts the device. Disabled until switched on; guarded."""
 
-    _attr_name = "Restart unit"
+    _attr_name = "Guarded: restart device"
     _attr_icon = "mdi:restart"
     _attr_entity_registry_enabled_default = False
-    _warning = RESTART_WARNING
+    _effect = RESTART_EFFECT
 
     def __init__(self, entry: KramerConfigEntry) -> None:
         """Initialise."""
         super().__init__(entry, "restart")
 
-    @property
-    def extra_state_attributes(self) -> dict[str, bool | str]:
-        """Show whether the button is armed, and what pressing it does."""
-        return {**super().extra_state_attributes, "description": RESTART_DESCRIPTION}
-
     async def _act(self) -> None:
         await self._call(self._client.async_restart())
 
 
-class KramerFactoryResetButton(DoublePressButton):
-    """Erases the presets and restores the default routes and EDIDs. Disabled until switched on; needs two presses."""
+class KramerFactoryResetButton(GuardedButton):
+    """Erases the presets and restores the default routes and EDIDs. Disabled until switched on; guarded."""
 
-    _attr_name = "Factory reset (erases presets and EDIDs)"
+    _attr_name = "Guarded: factory reset (erases presets and EDIDs)"
     _attr_icon = "mdi:restore-alert"
     _attr_entity_registry_enabled_default = False
-    _warning = FACTORY_RESET_WARNING
+    _effect = FACTORY_RESET_EFFECT
 
     def __init__(self, entry: KramerConfigEntry) -> None:
         """Initialise."""
         super().__init__(entry, "factory_reset")
-
-    @property
-    def extra_state_attributes(self) -> dict[str, bool | str]:
-        """Show whether the button is armed, and what pressing it does."""
-        return {**super().extra_state_attributes, "description": FACTORY_RESET_DESCRIPTION}
 
     async def _act(self) -> None:
         await self._call(self._client.async_factory_reset())

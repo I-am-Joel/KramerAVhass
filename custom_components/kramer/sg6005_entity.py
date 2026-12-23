@@ -13,7 +13,7 @@ from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import callback
 
 from .const import TYPE_SIGNAL_GENERATOR
-from .entity import DoublePressButton, KramerConfigEntry, KramerEntity
+from .entity import GuardedButton, KramerConfigEntry, KramerEntity
 from .sg6005_defs import (
     BAR_FACTORY,
     BAR_PATTERNS,
@@ -28,9 +28,7 @@ from .sg6005_defs import (
 from .sg6005_protocol import MATTE_VALUES
 
 STATUS_SCHEMA_VERSION = 1
-RESET_WARNING = (
-    "This will restore every setting on the device to its factory default. This cannot be undone. Are you sure?"
-)
+RESET_EFFECT = "Will restore every setting on the device to its factory default. This cannot be undone."
 
 # "(default=...)" is what the device holds after a factory reset. SCH is shown without it in its name, because
 # its normal value is -180° for PAL with genlock on and 0° otherwise (the "normal" attribute carries the right one).
@@ -233,13 +231,13 @@ class Sg6005StepButton(KramerEntity, ButtonEntity):
         await self._call(self._client.async_step_delay(self._delay, self._direction))
 
 
-class Sg6005ResetButton(DoublePressButton):
+class Sg6005ResetButton(GuardedButton):
     """Restores every setting to its factory default. Disabled until switched on."""
 
-    _attr_name = "Double press to reset all defaults"
+    _attr_name = "Guarded: reset all defaults"
     _attr_icon = "mdi:restore-alert"
     _attr_entity_registry_enabled_default = False
-    _warning = RESET_WARNING
+    _effect = RESET_EFFECT
 
     def __init__(self, entry: KramerConfigEntry) -> None:
         """Initialise."""

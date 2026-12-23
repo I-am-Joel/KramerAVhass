@@ -13,7 +13,8 @@ from homeassistant.const import MATCH_ALL, EntityCategory
 from homeassistant.core import callback
 
 from .const import TYPE_SCALING_SWITCHER
-from .entity import DoublePressButton, KramerConfigEntry, KramerEntity
+from .entity import GuardedButton, KramerConfigEntry, KramerEntity
+from .names import VP436_NAMES, tidy
 from .vp436_defs import (
     CONTROLS,
     KEY_BUTTONS,
@@ -23,9 +24,7 @@ from .vp436_defs import (
 from .vp729_defs import KIND_NUMBER, KIND_SELECT, KIND_SWITCH
 
 STATUS_SCHEMA_VERSION = 1
-FACTORY_RESET_WARNING = (
-    "This will restore every setting on the device to its factory default. This cannot be undone. Are you sure?"
-)
+FACTORY_RESET_EFFECT = "Will restore every setting on the device to its factory default. This cannot be undone."
 
 
 class Vp436Entity(KramerEntity):
@@ -35,7 +34,7 @@ class Vp436Entity(KramerEntity):
         """Initialise from a control definition."""
         super().__init__(entry, control.key)
         self._control = control
-        self._attr_name = control.name
+        self._attr_name = tidy(VP436_NAMES, control.name)
         if control.icon:
             self._attr_icon = control.icon
 
@@ -113,7 +112,7 @@ class Vp436KeyButton(KramerEntity, ButtonEntity):
     def __init__(self, entry: KramerConfigEntry, key: str, name: str, number: int, icon: str) -> None:
         """Initialise."""
         super().__init__(entry, key)
-        self._attr_name = name
+        self._attr_name = tidy(VP436_NAMES, name)
         self._attr_icon = icon
         self._number = number
 
@@ -130,7 +129,7 @@ class Vp436KeyButton(KramerEntity, ButtonEntity):
 class Vp436RebootButton(KramerEntity, ButtonEntity):
     """Restarts the device (it is silent for about 5 seconds)."""
 
-    _attr_name = "Reboot"
+    _attr_name = "Device: reboot"
     _attr_icon = "mdi:restart"
 
     def __init__(self, entry: KramerConfigEntry) -> None:
@@ -147,13 +146,13 @@ class Vp436RebootButton(KramerEntity, ButtonEntity):
         await self._call(self._client.async_reboot())
 
 
-class Vp436FactoryResetButton(DoublePressButton):
-    """Restores every setting to its factory default. Disabled until switched on; needs two presses."""
+class Vp436FactoryResetButton(GuardedButton):
+    """Restores every setting to its factory default. Disabled until switched on; guarded."""
 
-    _attr_name = "Double press to factory reset"
+    _attr_name = "Guarded: factory reset"
     _attr_icon = "mdi:restore-alert"
     _attr_entity_registry_enabled_default = False
-    _warning = FACTORY_RESET_WARNING
+    _effect = FACTORY_RESET_EFFECT
 
     def __init__(self, entry: KramerConfigEntry) -> None:
         """Initialise."""
@@ -161,8 +160,8 @@ class Vp436FactoryResetButton(DoublePressButton):
 
     @property
     def available(self) -> bool:
-        """Return whether the device is awake and answering."""
-        return self._client.keys_available()
+        """Return whether the device is awake and answering, and guarded actions are allowed."""
+        return super().available and self._client.keys_available()
 
     async def _act(self) -> None:
         await self._call(self._client.async_factory_reset())

@@ -93,12 +93,12 @@ async def test_buttons_send_keys_without_value(hass: HomeAssistant) -> None:
     """Key buttons, volume and profile buttons send the agreed commands."""
     sim = Vp729Sim()
     entry = await setup(hass, sim)
-    for key in ("key_menu", "volume_up", "volume_down", "save_profile_3"):
+    for key in ("key_menu", "volume_up", "volume_down"):
         await hass.services.async_call("button", "press", {"entity_id": entity_id(hass, entry, "button", key)}, blocking=True)
     assert "Y 0 93" in sim.log
     assert "Y 0 48 111" in sim.log
     assert "Y 0 48 -111" in sim.log
-    assert "Y 0 72 2" in sim.log
+    assert "Y 0 72 2" not in sim.log  # Save profile is guarded: not sent while the guard is off
     await hass.config_entries.async_unload(entry.entry_id)
     await sim.stop()
 
@@ -160,9 +160,11 @@ async def test_config_flow_vp729(hass: HomeAssistant) -> None:
 async def test_config_flow_vp729_no_reply(hass: HomeAssistant) -> None:
     """A port that connects but is not a VP-729 gives the VP-729 hint."""
 
+    done = asyncio.Event()
+
     async def silent(reader, writer):
-        """Silent."""
-        await asyncio.sleep(30)
+        """Stay silent until the test ends."""
+        await done.wait()
 
     server = await asyncio.start_server(silent, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
@@ -182,7 +184,9 @@ async def test_config_flow_vp729_no_reply(hass: HomeAssistant) -> None:
         )
     finally:
         cf.async_probe_vp729 = original
+        done.set()
         server.close()
+        await server.wait_closed()
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "connection"
     assert result["errors"] == {"base": "no_reply_vp729"}
 
@@ -227,10 +231,10 @@ async def test_names_ranges_and_reasons(hass: HomeAssistant) -> None:
     entry = await setup(hass, sim)
     reg = er.async_get(hass)
     assert hass.states.get(entity_id(hass, entry, "switch", "power")).attributes["friendly_name"].endswith("Power (standby)")
-    assert hass.states.get(entity_id(hass, entry, "button", "key_top")).attributes["friendly_name"].endswith("Up")
+    assert hass.states.get(entity_id(hass, entry, "button", "key_top")).attributes["friendly_name"].endswith("Key: up")
     assert reg.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_save_lock")
     delay = hass.states.get(entity_id(hass, entry, "number", "user_delay"))
-    assert delay.attributes["friendly_name"].endswith("Audio delay (user defined mode) (default=0 ms)")
+    assert delay.attributes["friendly_name"].endswith("Audio: delay (user defined mode) (default=0 ms)")
     assert delay.attributes["max"] == 340 and delay.attributes["step"] == 2
     assert delay.attributes["unit_of_measurement"] == "ms"
     assert hass.states.get(entity_id(hass, entry, "number", "pip_h_size")).attributes["max"] == 255

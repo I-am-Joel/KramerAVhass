@@ -217,6 +217,7 @@ class Vp729Client:
         self._refresh_event = asyncio.Event()
         self._ready = asyncio.Event()
         self._hold_until = 0.0
+        self._timers: set[asyncio.TimerHandle] = set()  # pending call_later timers, cancelled when the client stops
         self._busy_count = 0
         self._set_seq: dict[int, int] = {}
         self._prompt = asyncio.Event()
@@ -320,6 +321,9 @@ class Vp729Client:
 
     async def async_stop(self) -> None:
         """Stop the background task and close the connection."""
+        for handle in self._timers:
+            handle.cancel()
+        self._timers.clear()
         task, self._task = self._task, None
         if task is not None:
             task.cancel()
@@ -460,7 +464,18 @@ class Vp729Client:
     def _settle(self, seconds: float) -> None:
         self._hold_until = max(self._hold_until, time.monotonic() + seconds)
         with contextlib.suppress(RuntimeError):
-            asyncio.get_running_loop().call_later(seconds + 0.1, self._notify)
+            self._later(seconds + 0.1, self._notify)
+
+    def _later(self, seconds: float, callback: Callable[[], None]) -> None:
+        """Run ``callback`` after a delay, unless the client is stopped first."""
+        handle: asyncio.TimerHandle | None = None
+
+        def run() -> None:
+            self._timers.discard(handle)  # type: ignore[arg-type]
+            callback()
+
+        handle = asyncio.get_running_loop().call_later(seconds, run)
+        self._timers.add(handle)
 
     def _after_change(self, fn: int) -> None:
         """Re-read everything whose availability depends on this function."""
@@ -679,7 +694,7 @@ class Vp729Client:
             # whatever it then reports (a lock may not survive standby).
             self._was_standby = False
             with contextlib.suppress(RuntimeError):
-                asyncio.get_running_loop().call_later(LOCK_RECHECK_SECONDS, self._recheck_locks)
+                self._later(LOCK_RECHECK_SECONDS, self._recheck_locks)
 
     def _recheck_locks(self) -> None:
         """Read the save lock and the front panel lock again."""

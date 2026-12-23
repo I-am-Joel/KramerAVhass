@@ -99,7 +99,7 @@
         "data": {
           "input_names": "Input names",
           "output_names": "Output names",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "presets": {
@@ -107,7 +107,7 @@
         "description": "Every preset is listed. Filled or Empty is read from the unit just now. A description after the dash is a Home Assistant description (not stored on device).",
         "data": {
           "preset": "Preset",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu"
         }
       },
       "slot": {
@@ -118,7 +118,7 @@
           "recall": "Recall this preset",
           "describe": "Set or change the Home Assistant description (not stored on device)",
           "forget": "Forget in Home Assistant – presets on the unit can be overwritten but cannot be deleted",
-          "presets": "Back to the list of presets",
+          "presets": "Back to the presets",
           "finish": "Finish"
         }
       },
@@ -128,7 +128,7 @@
         "data": {
           "scope": "What to store",
           "confirm": "Yes, overwrite this preset",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "recall": {
@@ -137,7 +137,7 @@
         "data": {
           "scope": "What to recall",
           "confirm": "Yes, recall this preset",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "describe": {
@@ -145,7 +145,7 @@
         "description": "This description is for preset {preset}. It is kept in Home Assistant only. It is not stored on the unit.",
         "data": {
           "description": "Home Assistant description (not stored on device)",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "forget": {
@@ -153,7 +153,7 @@
         "description": "Forget in Home Assistant – presets on the unit can be overwritten but cannot be deleted.\n\nThis removes only the Home Assistant description (\"{description}\") for preset {preset}. The preset on the unit is not changed and it will still be **{state}**.",
         "data": {
           "confirm": "Yes, forget the Home Assistant description",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "names_av": {
@@ -164,7 +164,7 @@
           "audio_input_names": "Audio input names",
           "output_names": "Video output names",
           "audio_output_names": "Audio output names",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "init_notes": {
@@ -186,7 +186,7 @@
           "edid_copy": "Copy a display's EDID to an input",
           "edid_reset": "Reset an input to the default EDID",
           "edid_reading": "How often EDIDs are read",
-          "init": "Back",
+          "init": "Back to the menu",
           "finish": "Finish"
         }
       },
@@ -198,7 +198,7 @@
           "source": "Where the EDID comes from",
           "text": "Hex text (only for Pasted hex text)",
           "file": "File path (only for A file)",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "edid_load": {
@@ -208,7 +208,7 @@
           "input": "Input",
           "profile": "EDID profile",
           "confirm": "Yes, load this EDID",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "edid_backup": {
@@ -216,7 +216,7 @@
         "description": "Reads the EDID of every input from the unit now and saves them together under a name, so they can be put back after a reset.\n\n{error}",
         "data": {
           "name": "Backup name (up to 40 characters)",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "edid_restore": {
@@ -225,7 +225,7 @@
         "data": {
           "backup": "Backup",
           "confirm": "Yes, restore these EDIDs",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "edid_delete": {
@@ -234,7 +234,7 @@
         "data": {
           "item": "Profile or backup",
           "confirm": "Yes, delete it from Home Assistant",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "edid_copy": {
@@ -244,7 +244,7 @@
           "output": "Output (the display)",
           "input": "Input",
           "confirm": "Yes, copy it",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "edid_reset": {
@@ -253,7 +253,7 @@
         "data": {
           "input": "Input",
           "confirm": "Yes, reset this input",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       },
       "edid_reading": {
@@ -262,7 +262,7 @@
         "data": {
           "edid_blank_seconds": "Ask again, for outputs with no EDID",
           "edid_all_minutes": "Read every EDID again",
-          "go_back": "Go back without saving"
+          "go_back": "Back to the menu without saving"
         }
       }
     },
@@ -285,10 +285,10 @@
   "entity": {
     "select": {
       "all_outputs": {
-        "name": "All outputs"
+        "name": "Route: all outputs"
       },
       "mode": {
-        "name": "Mode"
+        "name": "Route: mode"
       }
     },
     "switch": {
@@ -296,10 +296,10 @@
         "name": "Front panel lock"
       },
       "custom_refresh": {
-        "name": "Custom refresh"
+        "name": "Refresh: custom"
       },
       "read_presets": {
-        "name": "Read preset contents"
+        "name": "Preset: read contents"
       }
     },
     "binary_sensor": {
@@ -315,16 +315,16 @@
         "name": "Last error"
       },
       "routing_summary": {
-        "name": "Routing summary"
+        "name": "Routing: summary"
       },
       "connected_outputs": {
-        "name": "Connected outputs"
+        "name": "Routing: outs connected"
       },
       "disconnected_outputs": {
-        "name": "Disconnected outputs"
+        "name": "Routing: outs disconnected"
       },
       "stored_presets": {
-        "name": "Stored presets (filled only)"
+        "name": "Preset: stored (filled only)"
       },
       "identity": {
         "name": "Unit identity"
@@ -338,10 +338,10 @@
     },
     "number": {
       "refresh_interval": {
-        "name": "Refresh interval"
+        "name": "Refresh: interval"
       },
       "preset_read_minutes": {
-        "name": "Preset contents refresh time",
+        "name": "Preset: contents refresh time",
         "unit_of_measurement": "min"
       }
     }
@@ -535,6 +535,49 @@
           "description": "The level in dB (for example 0, 2, 4 or 6, depending on the model)."
         }
       }
+    },
+    "store_sp11d_preset": {
+      "name": "Store SP-11D preset",
+      "description": "Store the SP-11D's present settings in a preset, replacing what was there (it cannot be undone). Needs the overwrite to be confirmed. Skips the guard switch, so the confirm option is the only safety catch.",
+      "fields": {
+        "preset": {
+          "name": "Preset",
+          "description": "Preset number, 1 to 16."
+        },
+        "confirm_overwrite": {
+          "name": "Confirm overwrite",
+          "description": "Must be true to overwrite the preset."
+        }
+      }
+    },
+    "save_vp729_profile": {
+      "name": "Save VP-729 profile",
+      "description": "Store the VP-729's present settings in one of its profiles, replacing what was there (it cannot be undone). Needs the overwrite to be confirmed. Skips the guard switch, so the confirm option is the only safety catch.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Profile number, 1 to 8."
+        },
+        "confirm_overwrite": {
+          "name": "Confirm overwrite",
+          "description": "Must be true to overwrite the profile."
+        }
+      }
+    },
+    "restart_device": {
+      "name": "Restart device",
+      "description": "Restart a Protocol 3000 matrix. Routes, presets, the front panel lock and EDIDs are kept, and the connection drops for a few seconds. Skips the guard switch, so the confirm option is the only safety catch.",
+      "fields": {
+        "confirm": {
+          "name": "Confirm",
+          "description": "Must be true to restart the device."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "guard_off": {
+      "message": "Guarded actions are not switched on. Turn on \"Guarded: 0. Unguard for 10 seconds?\" first."
     }
   }
 }

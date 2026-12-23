@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Awaitable
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.event import async_call_later
@@ -31,15 +31,61 @@ from .sp11d_protocol import Sp11dClient
 from .vp436_protocol import Vp436Client
 from .vp729_protocol import Vp729Client
 
-RESET_CONFIRM_SECONDS = 10
+GUARD_SECONDS = 10
 
 
-def _now() -> float:
-    """Return a clock reading in seconds that only moves forward."""
-    return time.monotonic()
+class Guard:
+    """The "Guarded" switch's state for one device: on for ``GUARD_SECONDS``, then off again.
 
+    A guarded button (a reset, a restart, or the overwrite of a stored preset or profile) is only
+    available while this is on, so one press then does the action and nothing is shown as an
+    error. The guard also switches itself off as soon as a guarded action has been carried out.
+    """
 
-CONFIRM_SUFFIX = "Press the button again within {seconds} seconds to confirm."
+    def __init__(self) -> None:
+        """Initialise (off)."""
+        self.on = False
+        self._cancel: CALLBACK_TYPE | None = None
+        self._listeners: list[CALLBACK_TYPE] = []
+
+    def add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:
+        """Call ``listener`` whenever the guard changes; return the function that stops this."""
+        self._listeners.append(listener)
+
+        @callback
+        def remove() -> None:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
+        return remove
+
+    def _changed(self) -> None:
+        for listener in list(self._listeners):
+            listener()
+
+    def _stop_timer(self) -> None:
+        if self._cancel is not None:
+            self._cancel()
+            self._cancel = None
+
+    def turn_on(self, hass: HomeAssistant) -> None:
+        """Allow guarded actions for ``GUARD_SECONDS`` (switching on again restarts the time)."""
+        self._stop_timer()
+        self.on = True
+        self._cancel = async_call_later(hass, GUARD_SECONDS, self._timed_out)
+        self._changed()
+
+    def turn_off(self) -> None:
+        """Stop allowing guarded actions."""
+        self._stop_timer()
+        if self.on:
+            self.on = False
+            self._changed()
+
+    @callback
+    def _timed_out(self, _now: datetime) -> None:
+        self._cancel = None
+        self.turn_off()
 
 
 @dataclass
@@ -61,6 +107,7 @@ class KramerData:
     refresh_seconds: int = 60
     applied_options: dict = field(default_factory=dict)
     protocol: str = PROTOCOL_2000
+    guard: Guard = field(default_factory=Guard)
     audio_levels: tuple[int, ...] = ()
     read_presets: bool = False
     preset_read_minutes: int = 5
@@ -91,6 +138,7 @@ class Vp729Data:
     refresh_seconds: int = 60
     applied_options: dict = field(default_factory=dict)
     protocol: str = PROTOCOL_ASCII
+    guard: Guard = field(default_factory=Guard)
 
 
 @dataclass
@@ -107,6 +155,7 @@ class Sp11dData:
     refresh_seconds: int = 60
     applied_options: dict = field(default_factory=dict)
     protocol: str = PROTOCOL_SP11D
+    guard: Guard = field(default_factory=Guard)
 
 
 @dataclass
@@ -119,6 +168,7 @@ class Vp436Data:
     refresh_seconds: int = 60
     applied_options: dict = field(default_factory=dict)
     protocol: str = PROTOCOL_ASCII
+    guard: Guard = field(default_factory=Guard)
 
 
 @dataclass
@@ -131,6 +181,7 @@ class Sg6005Data:
     refresh_seconds: int = 60
     applied_options: dict = field(default_factory=dict)
     protocol: str = PROTOCOL_SG6005
+    guard: Guard = field(default_factory=Guard)
 
 
 type KramerConfigEntry = ConfigEntry[KramerData | Vp729Data | Sp11dData | Vp436Data | Sg6005Data]
@@ -281,64 +332,47 @@ def save_preset_reading(
     data.client.set_preset_reading(data.read_presets, data.preset_read_minutes)
 
 
-class DoublePressButton(KramerEntity, ButtonEntity):
-    """A button that needs two presses within 10 seconds.
+class GuardedButton(KramerEntity, ButtonEntity):
+    """A guarded button: it is available only while the device's "Guarded: 0. Unguard for 10 seconds?" switch is on.
 
-    The first press arms it and Home Assistant shows the warning as an error pop-up (so nothing
-    happens by accident); a second press within 10 seconds carries the action out.
+    One press then carries the action out and switches the guard off again, so nothing is
+    shown as an error, and an accidental press (or an automation that was never meant to) does
+    nothing while the guard is off. ``effect`` says what pressing it does.
     """
 
-    _warning = ""
+    _effect = ""
 
     def __init__(self, entry: KramerConfigEntry, key: str) -> None:
         """Initialise."""
         super().__init__(entry, key)
-        self._armed_until = 0.0
-        self._expire: CALLBACK_TYPE | None = None
+        self._guard: Guard = self._data.guard
 
     @property
     def armed(self) -> bool:
-        """Return whether the first press was made and the 10 seconds have not run out."""
-        return _now() <= self._armed_until
+        """Whether guarded actions are allowed at the moment."""
+        return self._guard.on
 
     @property
-    def extra_state_attributes(self) -> dict[str, bool]:
-        """Show whether the button is waiting for its second press."""
-        return {"armed": self.armed}
+    def available(self) -> bool:
+        """Answering, and guarded actions are allowed."""
+        return super().available and self._guard.on
 
-    async def async_will_remove_from_hass(self) -> None:
-        """Stop the timer."""
-        self._cancel_expiry()
+    @property
+    def extra_state_attributes(self) -> dict[str, bool | str]:
+        """Show whether guarded actions are allowed, and what pressing the button does."""
+        return {"armed": self.armed, "effect": self._effect}
 
-    def _cancel_expiry(self) -> None:
-        if self._expire is not None:
-            self._expire()
-            self._expire = None
-
-    @callback
-    def _expired(self, _now_time: object) -> None:
-        self._expire = None
-        self.async_write_ha_state()
-
-    def _arm(self, hass: HomeAssistant) -> None:
-        self._armed_until = _now() + RESET_CONFIRM_SECONDS
-        self._cancel_expiry()
-        self._expire = async_call_later(hass, RESET_CONFIRM_SECONDS, self._expired)
-        self.async_write_ha_state()
-
-    def _disarm(self) -> None:
-        self._armed_until = 0.0
-        self._cancel_expiry()
-        self.async_write_ha_state()
+    async def async_added_to_hass(self) -> None:
+        """Follow the device and the guard."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._guard.add_listener(self.async_write_ha_state))
 
     async def _act(self) -> None:
         raise NotImplementedError
 
     async def async_press(self) -> None:
-        """First press: arm and show the warning. A second press within 10 seconds: act."""
-        if self.armed:
-            self._disarm()
-            await self._act()
-            return
-        self._arm(self.hass)
-        raise HomeAssistantError(f"{self._warning} {CONFIRM_SUFFIX.format(seconds=RESET_CONFIRM_SECONDS)}")
+        """Carry the action out (the guard is checked here too, in case the press came from a script)."""
+        if not self._guard.on:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="guard_off")
+        self._guard.turn_off()
+        await self._act()

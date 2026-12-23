@@ -12,6 +12,7 @@ from homeassistant.exceptions import ServiceValidationError
 from .edid import decode, max_pcm_channels, supported_audio, supported_video
 from .edid_actions import load_profile
 from .edid_store import CUSTOM, EdidStore
+from .names import short
 from .entity import KramerConfigEntry, KramerEntity, base_output_name
 from .protocol3000 import Kramer3000Client
 
@@ -47,7 +48,7 @@ class KramerInputEdidSensor(KramerEntity, SensorEntity):
         super().__init__(entry, f"edid_{number}")
         self._number = number
         self._store = store
-        self._attr_name = f"{name} EDID"
+        self._attr_name = f"EDID: {short(name)}"
 
     async def async_added_to_hass(self) -> None:
         """Also update when the saved profiles change."""
@@ -84,7 +85,7 @@ class KramerDisplayEdidSensor(KramerEntity, SensorEntity):
         """Initialise."""
         super().__init__(entry, f"display_edid_{number}")
         self._number = number
-        self._attr_name = f"{base_output_name(name)} display EDID"
+        self._attr_name = f"EDID: {short(base_output_name(name))} display"
 
     @property
     def available(self) -> bool:
@@ -115,7 +116,7 @@ class KramerEdidProfileSelect(KramerEntity, SelectEntity):
         self._entry = entry
         self._number = number
         self._store = store
-        self._attr_name = f"{name} EDID profile"
+        self._attr_name = f"EDID: {short(name)} profile"
 
     async def async_added_to_hass(self) -> None:
         """Also update when the saved profiles change."""

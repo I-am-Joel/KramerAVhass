@@ -55,6 +55,6 @@ def test_wide_modes_are_marked() -> None:
     assert "1920x1080p (21:9): 60 Hz" in listed
 
 
-def test_double_press_lasts_ten_seconds() -> None:
-    """The second press of a reset button must come within ten seconds."""
-    assert entity.RESET_CONFIRM_SECONDS == 10
+def test_the_guard_lasts_ten_seconds() -> None:
+    """The guard switch allows guarded buttons for ten seconds."""
+    assert entity.GUARD_SECONDS == 10

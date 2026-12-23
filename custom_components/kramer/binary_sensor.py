@@ -22,6 +22,7 @@ from .entity import (
     input_to_name,
     link_icon,
 )
+from .names import short
 from .p3000_entity import KramerDisplaySensor, KramerSignalSensor, is_3000
 from .protocol import MODE_AFV
 
@@ -76,7 +77,7 @@ class KramerConnectionSensor(KramerEntity, BinarySensorEntity):
 class KramerFrontPanelBusySensor(KramerEntity, BinarySensorEntity):
     """On while the device is waiting for an entry on its front panel (a button is flashing) and refuses commands."""
 
-    _attr_name = "Front panel busy (indicated by a flashing button)"
+    _attr_name = "Front panel: busy (indicated by a flashing button)"
     _attr_icon = "mdi:gesture-tap-button"
 
     def __init__(self, entry: KramerConfigEntry) -> None:
@@ -97,7 +98,7 @@ class KramerFrontPanelBusySensor(KramerEntity, BinarySensorEntity):
 class Vp436SignalSensor(KramerEntity, BinarySensorEntity):
     """On while the device sees a signal on the input in use (read from the device; it does not announce changes)."""
 
-    _attr_name = "Signal detected"
+    _attr_name = "Input: signal detected"
     _attr_icon = "mdi:video-input-hdmi"
 
     def __init__(self, entry: KramerConfigEntry) -> None:
@@ -122,7 +123,7 @@ class KramerInStepSensor(KramerEntity, BinarySensorEntity):
         """Initialise."""
         super().__init__(entry, f"in_step_{output}")
         self._output = output
-        self._attr_name = f"{base_output_name(name)} In step"
+        self._attr_name = f"Route: {short(base_output_name(name))} in step"
 
     @property
     def available(self) -> bool:

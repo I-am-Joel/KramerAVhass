@@ -19,6 +19,7 @@ from custom_components.kramer.models import MODELS, SP11D_NOTES
 
 from ..sp11d_sim import Sp11dSim
 from .sim_v016 import TwoByteSim
+from .guard import guard_is_on, unguard
 from .test_v016 import choose, ent, finish
 from .test_v016 import setup as matrix_setup
 
@@ -73,8 +74,10 @@ async def test_sp11d_entities_and_values(hass: HomeAssistant) -> None:
     assert state(sp_ent(hass, entry, "sensor", "detected_input_standard")).state == "PAL B"
     assert state(sp_ent(hass, entry, "binary_sensor", "connection")).state == "on"
     assert state(sp_ent(hass, entry, "number", "refresh_interval")) is not None
-    for key in ("sch_up", "sch_down", "delay_up", "delay_down", "store_preset_1", "store_preset_16"):
+    for key in ("sch_up", "sch_down", "delay_up", "delay_down"):
         assert state(sp_ent(hass, entry, "button", key)).state != "unavailable", key
+    for key in ("store_preset_1", "store_preset_16"):  # guarded: unavailable until the guard switch is on
+        assert state(sp_ent(hass, entry, "button", key)).state == "unavailable", key
     assert hass.states.get(sp_ent(hass, entry, "button", "reset_defaults")) is None  # disabled by default
     reg = er.async_get(hass).async_get(sp_ent(hass, entry, "button", "reset_defaults"))
     assert reg.disabled_by is not None
@@ -143,16 +146,15 @@ async def test_sp11d_preset_recall_store_and_panel(hass: HomeAssistant) -> None:
         "number", "set_value", {"entity_id": sp_ent(hass, entry, "number", "contrast"), "value": 55}, blocking=True
     )
     store_5 = sp_ent(hass, entry, "button", "store_preset_5")
-    with pytest.raises(HomeAssistantError) as warning:
-        await hass.services.async_call("button", "press", {"entity_id": store_5}, blocking=True)
-    assert sim.presets[4][5] == 0  # the first press only warns
-    assert str(warning.value) == (
-        "This will overwrite whatever is stored in preset 5 with the device's current settings. "
-        "This cannot be undone. Are you sure? Press the button again within 10 seconds to confirm."
-    )
+    assert hass.states.get(store_5).state == "unavailable"  # guarded
+    await unguard(hass, entry)
     assert hass.states.get(store_5).attributes["armed"] is True
+    assert hass.states.get(store_5).attributes["effect"] == (
+        "Will overwrite whatever is stored in preset 5 with the device's current settings. This cannot be undone."
+    )
     await hass.services.async_call("button", "press", {"entity_id": store_5}, blocking=True)
-    assert hass.states.get(store_5).attributes["armed"] is False
+    assert not guard_is_on(hass, entry)  # one guarded action, then the guard is off again
+    assert hass.states.get(store_5).state == "unavailable"
     assert sim.presets[4][5] == 55 and sim.presets[2][5] == 40  # stored where asked, not in the preset in use
     assert any(instruction == 35 for instruction, *_ in sim.log)
     # A change on the front panel arrives as an announcement.
@@ -178,50 +180,6 @@ async def test_sp11d_output_standard_restart(hass: HomeAssistant) -> None:
     assert sim.live[21] == 4
     assert hass.states.get(sp_ent(hass, entry, "select", "output_standard")).state == "NTSC 4"
     assert entry.runtime_data.client.available
-    await sp_done(hass, entry, sim)
-
-
-async def test_sp11d_reset_needs_two_presses(hass: HomeAssistant) -> None:
-    """The first press only shows the warning; a second press within 10 seconds resets everything."""
-    sim = Sp11dSim()
-    entry = await sp_setup(hass, sim)
-    eid = sp_ent(hass, entry, "button", "reset_defaults")
-    registry = er.async_get(hass)
-    registry.async_update_entity(eid, disabled_by=None)
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-    assert await entry.runtime_data.client.async_wait_ready(5)
-    with pytest.raises(HomeAssistantError) as warning:
-        await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
-    assert sim.presets[0][5] == 2  # nothing happened yet
-    assert str(warning.value) == (
-        "This action will reset every parameter on the device and clears all stored presets. "
-        "This cannot be undone. Are you sure? Press the button again within 10 seconds to confirm."
-    )
-    await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
-    await asyncio.sleep(0.6)
-    assert all(value == 0 for preset in sim.presets for value in preset.values())
-    assert hass.states.get(sp_ent(hass, entry, "number", "contrast")).state == "0"
-    await sp_done(hass, entry, sim)
-
-
-async def test_sp11d_reset_second_press_too_late(hass: HomeAssistant) -> None:
-    """A second press after the 10 seconds is treated as a first press again."""
-    sim = Sp11dSim()
-    entry = await sp_setup(hass, sim)
-    eid = sp_ent(hass, entry, "button", "reset_defaults")
-    er.async_get(hass).async_update_entity(eid, disabled_by=None)
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-    assert await entry.runtime_data.client.async_wait_ready(5)
-    clock = [1000.0]
-    with patch("custom_components.kramer.entity._now", lambda: clock[0]):
-        with pytest.raises(HomeAssistantError):
-            await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
-        clock[0] = 1100.0
-        with pytest.raises(HomeAssistantError):  # too late: this is a first press again
-            await hass.services.async_call("button", "press", {"entity_id": eid}, blocking=True)
-    assert sim.presets[0][5] == 2
     await sp_done(hass, entry, sim)
 
 
@@ -440,22 +398,3 @@ async def test_approved_sp11d_wording() -> None:
         "device instead."
     )
 
-
-async def test_store_buttons_arm_separately(hass: HomeAssistant) -> None:
-    """Arming one Store to preset button does not let another store; a late second press only warns again."""
-    sim = Sp11dSim()
-    entry = await sp_setup(hass, sim)
-    five = sp_ent(hass, entry, "button", "store_preset_5")
-    six = sp_ent(hass, entry, "button", "store_preset_6")
-    clock = [1000.0]
-    with patch("custom_components.kramer.entity._now", lambda: clock[0]):
-        with pytest.raises(HomeAssistantError):
-            await hass.services.async_call("button", "press", {"entity_id": five}, blocking=True)
-        clock[0] = 1001.0
-        with pytest.raises(HomeAssistantError):  # a different button is not armed by this one
-            await hass.services.async_call("button", "press", {"entity_id": six}, blocking=True)
-        clock[0] = 1100.0
-        with pytest.raises(HomeAssistantError):  # too late for the first
-            await hass.services.async_call("button", "press", {"entity_id": five}, blocking=True)
-    assert not any(instruction == 35 for instruction, *_ in sim.log)
-    await sp_done(hass, entry, sim)

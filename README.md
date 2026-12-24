@@ -121,11 +121,11 @@ Copy the `custom_components/kramer` folder from this repository into the
 
 You can rename audio and video inputs and outputs, one name per line. Leave a line blank to keep the default. The names "Off" and "Mixed" are reserved and each name must be unique.
 
-<img width="920" alt="kramer-vs162-configuration-input-output-renaming" src="https://github.com/user-attachments/assets/0a344d89-1f32-49e7-8192-646a084015c5" />
+<img width="585" alt="Input and output renaming configuration" src="https://github.com/user-attachments/assets/089fe2e7-039c-4209-93de-41d1b632d0c9" />
 
 Set up, store and recall presets (for models that support this). You cannot delete presets but you can rename and overwrite them. The integration identifies and displays preset slots that are occupied or empty.
 
-<img width="904" alt="kramer-vs162-configuration-presets1" src="https://github.com/user-attachments/assets/8cc6f3b9-ff7f-4997-9b9a-61c45f45de52" />
+<img width="587" alt="Presets configuration" src="https://github.com/user-attachments/assets/6fc3227c-6af8-4f51-9a59-386dc8110c22" />
 
 On Protocol 3000 devices, **EDID profiles** lets you save, load, back up, restore, delete, copy and reset EDIDs.
 

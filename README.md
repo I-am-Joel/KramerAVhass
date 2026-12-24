@@ -117,7 +117,7 @@ Copy the `custom_components/kramer` folder from this repository into the
   
 - **Configuration** (on the integration):
 
-<img width="894" alt="kramer-vs162-configuration-main" src="https://github.com/user-attachments/assets/e2e414ac-66c9-42bf-b7a6-eea2ea7cb4b8" />
+<img width="581" alt="Configuration dialogue" src="https://github.com/user-attachments/assets/17564947-fb16-427c-9ba5-c06a2085e928" />
 
 You can rename audio and video inputs and outputs, one name per line. Leave a line blank to keep the default. The names "Off" and "Mixed" are reserved and each name must be unique.
 

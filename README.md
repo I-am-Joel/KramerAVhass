@@ -416,8 +416,11 @@ The card reads the integration's **Status** sensor and calls the integration's a
 - **Mini card.** Choose **Mini** under **Card type** for a card with a single drop-down that switches every output to the chosen input. It has a type-to-filter entry box and optional LCD and name rows.
 
 MINI CARD:
+
 <img width="300" alt="Mini Card" src="https://github.com/user-attachments/assets/b64f0e39-3c1d-4285-95da-1b2dff19340f" />
+
 CUSTOM BUTTONS:
+
 <img width="505" alt="Define up to six of your own custom buttons" src="https://github.com/user-attachments/assets/d875dd4d-0fab-478b-b283-6bfb9c39120f" />
 
 ## Setting it up
@@ -437,7 +440,7 @@ In the card editor, choose the unit's **Status** sensor (for example `sensor.din
 
 Names default to those defined in the integration but can be renamed in each card. A short label for a button whose integration name is still at default (eg "Input 001 Video") is left blank and the button shows only its panel number.
 
-<img width="676" alt="kramer-matrix-card-custom-buttons" src="https://github.com/user-attachments/assets/7c71917e-d4c6-4337-98fb-43301f162aeb" />
+<img width="338" alt="kramer-matrix-card-custom-buttons" src="https://github.com/user-attachments/assets/7c71917e-d4c6-4337-98fb-43301f162aeb" />
 
 ### YAML
 

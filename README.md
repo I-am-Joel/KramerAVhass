@@ -43,7 +43,7 @@ Depending on the device, the integration uses Kramer's [Protocol 2000][p2000], [
 Home Assistant > network > optional ethernet to serial bridge > Kramer device
 ```
 
-<img width="900" alt="kramer-integration-add-device-1" src="https://github.com/user-attachments/assets/eb85bd78-3dd1-4ae8-8ee6-be826250a06b" />
+<img width="583" alt="Add device dialogue" src="https://github.com/user-attachments/assets/b9e05584-113b-4a1c-b38a-ce394b0b9e51" />
 
 The integration:
 
